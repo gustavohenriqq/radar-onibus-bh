@@ -245,10 +245,12 @@ table _Medidas
 	/// Variacao da espera extra contra o periodo anterior, em texto.
 	measure 'Texto da variação' =
 			VAR d = [Δ espera extra]
+			VAR n = [Dias no período]
+			VAR antes = SWITCH ( TRUE (), n = 7, "a semana anterior",
+			    MOD ( n, 7 ) = 0, "as " & QUOTIENT ( n, 7 ) & " semanas anteriores", "os " & n & " dias anteriores" )
 			RETURN
 			    IF ( ISBLANK ( d ), "Sem período anterior completo para comparar",
-			        IF ( d > 0, "▲ +", "▼ −" ) & FORMAT ( ABS ( d ), "0.00" ) & " min contra os "
-			            & [Dias no período] & " dias anteriores" )
+			        IF ( d > 0, "▲ +", "▼ −" ) & FORMAT ( ABS ( d ), "0.00" ) & " min contra " & antes )
 		displayFolder: Comparação
 		lineageTag: 8c0ea6cb-9224-5c61-8678-ffccb398e4d0
 
@@ -582,7 +584,7 @@ table _Medidas
 		displayFolder: Pontos
 		lineageTag: 7cebaae4-b7e1-53a4-9eb5-f8cb933a371d
 
-	/// Janela de 28 dias dos pontos.
+	/// Janela de 4 semanas dos pontos.
 	measure 'Janela dos pontos' = "DE " & FORMAT ( MIN ( fato_paradas[janela_ini] ), "dd/mm" ) & " A " & FORMAT ( MAX ( fato_paradas[janela_fim] ), "dd/mm" )
 		displayFolder: Pontos
 		lineageTag: a3279218-3944-51e4-9ef9-816374c3d529
@@ -617,6 +619,68 @@ table _Medidas
 		isHidden
 		displayFolder: Cores
 		lineageTag: 326d54c6-55a1-5726-93f7-0f77abdb9ec3
+
+	/// Nome do ponto (so dos pontos do mapa, com 25 horas ou mais).
+	measure 'Ponto · nome' = IF ( NOT ISBLANK ( [Ponto · mapa espera] ), MAX ( fato_paradas[stop_name] ) )
+		displayFolder: Cidade
+		lineageTag: 87e8a93c-b090-576a-b48d-5cf96932b55a
+
+	/// Chaves das avenidas a que o ponto pertence (o nome do ponto contem a chave), unidas por |. So as avenidas com 5000 horas ou mais nos pontos, o mesmo corte do painel de corredores.
+	measure 'Cidade · vias' =
+			VAR nome = [Ponto · nome]
+			VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {
+			        { "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich" },
+			        { "Cristiano Machado", "Av. Cristiano Machado" },
+			        { "Raja Gabaglia", "Av. Raja Gabaglia" },
+			        { "Ursula Paulino", "R. Úrsula Paulino" },
+			        { "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo" },
+			        { "Amazonas", "Av. Amazonas" },
+			        { "Dom Pedro II", "Av. Dom Pedro II" },
+			        { "Afonso Pena", "Av. Afonso Pena" },
+			        { "Carlos Luz", "Av. Pres. Carlos Luz" },
+			        { "Antonio Carlos", "Av. Pres. Antônio Carlos" },
+			        { "Contorno", "Av. do Contorno" } } )
+			VAR minhas = FILTER ( vias, CONTAINSSTRING ( nome, [k] ) )
+			VAR validas = FILTER ( minhas, VAR _via = [k] RETURN CALCULATE ( [Ponto · horas], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ) >= 5000 )
+			RETURN
+			    IF ( NOT ISBLANK ( nome ), CONCATENATEX ( validas, [k], "|", [k], ASC ) )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: 3dbc37cb-5c36-5eab-87e0-fd52761b59c9
+
+	/// Texto para o visual da cidade, em tres partes separadas por ~. Rede: pontos do mapa; espera extra; janela. Avenidas, da maior espera extra para a menor: chave; rotulo; espera extra; colados; horas, separadas por |. Escala de cor: limite; cor. Ignora o filtro de ponto e so sai na linha do menor stop_id.
+	measure 'Cidade · resumo' =
+			VAR eu = SELECTEDVALUE ( fato_paradas[stop_id] )
+			VAR primeiro = CALCULATE ( MIN ( fato_paradas[stop_id] ), REMOVEFILTERS ( fato_paradas[stop_id] ) )
+			RETURN
+			    IF ( NOT ISBLANK ( eu ) && eu = primeiro,
+			        VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {
+			                { "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich" },
+			                { "Cristiano Machado", "Av. Cristiano Machado" },
+			                { "Raja Gabaglia", "Av. Raja Gabaglia" },
+			                { "Ursula Paulino", "R. Úrsula Paulino" },
+			                { "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo" },
+			                { "Amazonas", "Av. Amazonas" },
+			                { "Dom Pedro II", "Av. Dom Pedro II" },
+			                { "Afonso Pena", "Av. Afonso Pena" },
+			                { "Carlos Luz", "Av. Pres. Carlos Luz" },
+			                { "Antonio Carlos", "Av. Pres. Antônio Carlos" },
+			                { "Contorno", "Av. do Contorno" } } )
+			        VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", VAR _via = [k] RETURN CALCULATE ( [Ponto · espera extra], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ),
+			                "@c", VAR _via = [k] RETURN CALCULATE ( [Ponto · colados], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ),
+			                "@h", VAR _via = [k] RETURN CALCULATE ( [Ponto · horas], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ) ), [@h] >= 5000 )
+			        VAR rede = CALCULATE (
+			            FORMAT ( [Pontos no mapa], "0" ) & ";" & FORMAT ( [Ponto · espera extra rede], "0.000", "en-US" )
+			                & ";" & SUBSTITUTE ( LOWER ( [Janela dos pontos] ), "de ", "" ),
+			            REMOVEFILTERS ( fato_paradas[stop_id] ) )
+			        VAR avenidas = CONCATENATEX ( t,
+			            [k] & ";" & [rot] & ";" & FORMAT ( [@e], "0.000", "en-US" ) & ";" & FORMAT ( [@c], "0.0000", "en-US" )
+			                & ";" & FORMAT ( [@h], "0.0", "en-US" ),
+			            "|", [@e], DESC, [rot], ASC )
+			        RETURN rede & "~" & avenidas & "~" & "0.5;#18203A|1.0;#1F2B47|1.5;#2E3550|2.0;#4A3F4F|2.5;#6E4A45|3.0;#94563A|3.5;#B9652F|4.5;#DE7A2C|6.0;#F59A33|;#FFC15A" )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: a721924b-f1a5-5b1a-925a-d44a35bda021
 
 	/// Intervalos medidos na classe.
 	measure 'Intervalos na classe' = SUM ( fato_hist[headways] )
@@ -828,6 +892,139 @@ table _Medidas
 		formatString: 0.00
 		displayFolder: Onde agir
 		lineageTag: 3f0cedb7-2cbb-58c6-910b-1cc3d57a3e0c
+
+	/// Espera extra, espera media, colados e corte do recorte.
+	measure 'HTML cidade números' =
+			IF ( ISBLANK ( [Intervalos] ), "<div style='width:100%;height:100%;box-sizing:border-box;border-radius:24px;border:1px solid color-mix(in srgb, #FFB347 16%, rgba(148,163,255,.10));background:linear-gradient(180deg, color-mix(in srgb, #FFB347 8%, #111729), #111729 110px);box-shadow:inset 0 1px 0 color-mix(in srgb, #FFB347 30%, transparent)'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1752 150' width='100%' height='100%'><text x='876' y='75' font-size='20' font-weight='400' fill='#C9D0E4' text-anchor='middle' font-family='Segoe UI, sans-serif'>Sem dado no recorte escolhido</text></svg></div>",
+			    "<div style='width:100%;height:100%;overflow:hidden;box-sizing:border-box;border-radius:24px;border:1px solid color-mix(in srgb, #FFB347 16%, rgba(148,163,255,.10));background:linear-gradient(180deg, color-mix(in srgb, #FFB347 8%, #111729), #111729 110px);box-shadow:inset 0 1px 0 color-mix(in srgb, #FFB347 30%, transparent)'><svg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 1768 166' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & "<text x='34' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>ESPERA EXTRA POR IDA AO PONTO</text><text x='32' y='100' font-size='56' font-weight='700' fill='#FFB347'>"
+			    & ( "+"
+			    & ( FORMAT ( [Espera extra], "0.00" ) )
+			    & "<tspan font-size='26' dx='8'>min</tspan>" )
+			    & "</text><text x='34' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "<tspan fill='"
+			    & ( [Cor da variação] )
+			    & "'>"
+			    & ( [Texto da variação] )
+			    & "</tspan>" )
+			    & "</text><line x1='438' x2='438' y1='18' y2='138' stroke='#2A3456'/><text x='472' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>ESPERA MÉDIA NO PONTO</text><text x='470' y='100' font-size='56' font-weight='700' fill='#6AA8FF'>"
+			    & ( ( FORMAT ( [Espera média], "0.0" ) )
+			    & "<tspan font-size='26' dx='8'>min</tspan>" )
+			    & "</text><text x='472' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( ( FORMAT ( [Espera regular], "0.0" ) )
+			    & " min com intervalos iguais" )
+			    & "</text><line x1='876' x2='876' y1='18' y2='138' stroke='#2A3456'/><text x='910' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>INTERVALOS COLADOS</text><text x='908' y='100' font-size='56' font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( [Colados], "0.0%" ) )
+			    & "</text><text x='910' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>menos de 1/4 do intervalo médio</text><line x1='1314' x2='1314' y1='18' y2='138' stroke='#2A3456'/><text x='1348' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>CORTE SEM COLAGEM</text><text x='1346' y='100' font-size='56' font-weight='700' fill='#42D392'>"
+			    & ( FORMAT ( [Corte sem colagem], "0%" ) )
+			    & "</text><text x='1348' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>da espera extra sumiria</text>"
+			    & "</svg></div>" )
+		displayFolder: HTML
+		lineageTag: 4ccfe711-76d4-5c4e-a6d1-e447ca0e8525
+
+	/// Avenidas de maior espera extra nos pontos, sem o filtro de ponto da cena.
+	measure 'HTML cidade avenidas' =
+			VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {
+			        { "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich" },
+			        { "Cristiano Machado", "Av. Cristiano Machado" },
+			        { "Raja Gabaglia", "Av. Raja Gabaglia" },
+			        { "Ursula Paulino", "R. Úrsula Paulino" },
+			        { "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo" },
+			        { "Amazonas", "Av. Amazonas" },
+			        { "Dom Pedro II", "Av. Dom Pedro II" },
+			        { "Afonso Pena", "Av. Afonso Pena" },
+			        { "Carlos Luz", "Av. Pres. Carlos Luz" },
+			        { "Antonio Carlos", "Av. Pres. Antônio Carlos" },
+			        { "Contorno", "Av. do Contorno" } } )
+			VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", VAR _via = [k] RETURN CALCULATE ( [Ponto · espera extra], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ),
+			        "@c", VAR _via = [k] RETURN CALCULATE ( [Ponto · colados], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ),
+			        "@h", VAR _via = [k] RETURN CALCULATE ( [Ponto · horas], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ) ), [@h] >= 5000 )
+			VAR tp = TOPN ( 5, t, [@e], DESC, [k], ASC )
+			VAR r = ADDCOLUMNS ( tp, "@k", VAR _v = [@e] VAR _c = [k] RETURN COUNTROWS ( FILTER ( tp, [@e] > _v || ( [@e] = _v && [k] < _c ) ) ) + 1 )
+			VAR rede = CALCULATE ( [Ponto · espera extra], REMOVEFILTERS ( fato_paradas[stop_id] ) )
+			VAR topo = MAX ( MAXX ( tp, [@e] ), rede ) * 1.15
+			RETURN
+			    IF ( COUNTROWS ( tp ) = 0, "<div style='width:100%;height:100%;background:#111729'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 504 218' width='100%' height='100%'><text x='252' y='109' font-size='20' font-weight='400' fill='#C9D0E4' text-anchor='middle' font-family='Segoe UI, sans-serif'>Sem dado no recorte escolhido</text></svg></div>",
+			    "<div style='width:100%;height:100%;overflow:hidden;background:#111729'><svg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 520 234' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & ( CONCATENATEX ( r, VAR y = ( [@k] - 1 ) * 43.60 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 27.8, "0.0", "en-US" ) )
+			    & "' font-size='16' font-weight='600' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( [rot] )
+			    & "</text><rect x='206' y='"
+			    & ( FORMAT ( y + 11.8, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( [@e] / topo * 116, "0.0", "en-US" ) )
+			    & "' height='20' rx='4' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 216 + [@e] / topo * 116, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 27.8, "0.0", "en-US" ) )
+			    & "' font-size='17' font-weight='700' fill='#FFB347'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text><text x='504' y='"
+			    & ( FORMAT ( y + 27.8, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'><tspan font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( [@c], "0%" ) )
+			    & "</tspan> colados</text>", "", [@k], ASC ) )
+			    & "<line x1='"
+			    & ( FORMAT ( 206 + rede / topo * 116, "0.0", "en-US" ) )
+			    & "' x2='"
+			    & ( FORMAT ( 206 + rede / topo * 116, "0.0", "en-US" ) )
+			    & "' y1='2' y2='216' stroke='#F4F6FB' stroke-opacity='.75' stroke-width='2' stroke-dasharray='6 5'/>"
+			    & "</svg></div>" )
+		displayFolder: HTML
+		lineageTag: 91aca912-73a3-5f9d-a269-eb25cb85d03d
+
+	/// Os 10 pontos de maior volume: da rede, ou da avenida escolhida na cena.
+	measure 'HTML cidade piores pontos' =
+			VAR t0 = FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],
+			        "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) )
+			VAR t = TOPN ( 10, t0, [@v], DESC, fato_paradas[stop_id], ASC )
+			VAR r = ADDCOLUMNS ( t, "@k", VAR _v = [@v] VAR _c = fato_paradas[stop_id] RETURN COUNTROWS ( FILTER ( t, [@v] > _v || ( [@v] = _v && fato_paradas[stop_id] < _c ) ) ) + 1 )
+			VAR todos = CALCULATETABLE (
+			        FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],
+			            "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) ),
+			        REMOVEFILTERS ( fato_paradas[stop_id] ) )
+			VAR r10 = ADDCOLUMNS ( r, "@nome", CALCULATE ( MAX ( fato_paradas[stop_name] ) ), "@c", [Ponto · colados],
+			        "@pos", VAR _v = [@v] VAR _c = fato_paradas[stop_id] RETURN COUNTROWS ( FILTER ( todos, [@v] > _v || ( [@v] = _v && fato_paradas[stop_id] < _c ) ) ) + 1 )
+			VAR emax = MAXX ( r10, [@e] )
+			RETURN
+			    IF ( COUNTROWS ( t ) = 0, "<div style='width:100%;height:100%;background:#111729'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 504 284' width='100%' height='100%'><text x='252' y='142' font-size='20' font-weight='400' fill='#C9D0E4' text-anchor='middle' font-family='Segoe UI, sans-serif'>Sem dado no recorte escolhido</text></svg></div>",
+			    "<div style='width:100%;height:100%;overflow:hidden;background:#111729'><svg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 520 300' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & ( "<text x='0' y='16' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>Nº</text><text x='44' y='16' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>"
+			    & ( IF ( ISFILTERED ( fato_paradas[stop_id] ), "PONTOS DA AVENIDA", "PONTO" ) )
+			    & "</text><text x='290' y='16' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA EXTRA</text><text x='504' y='16' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='end' letter-spacing='1.2'>COLADOS</text>" )
+			    & ( CONCATENATEX ( r10, VAR y = 30 + ( [@k] - 1 ) * 25.40 RETURN "<rect x='0' y='"
+			    & ( FORMAT ( y + 2.7, "0.0", "en-US" ) )
+			    & "' width='34' height='20' rx='10' fill='#F4F6FB'/><text x='17' y='"
+			    & ( FORMAT ( y + 17.2, "0.0", "en-US" ) )
+			    & "' font-size='13' font-weight='700' fill='#0A0E1C' text-anchor='middle'>"
+			    & ( FORMAT ( [@pos], "0" ) )
+			    & "</text><text x='44' y='"
+			    & ( FORMAT ( y + 17.7, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( [@nome] ) > 30, LEFT ( [@nome], 29 ) & "…", [@nome] ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</text><rect x='290' y='"
+			    & ( FORMAT ( y + 6.7, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( [@e] / emax * 90, "0.0", "en-US" ) )
+			    & "' height='12' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 297 + [@e] / emax * 90, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 17.7, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text><text x='504' y='"
+			    & ( FORMAT ( y + 17.7, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#FF6B6B' text-anchor='end'>"
+			    & ( FORMAT ( [@c], "0.0%" ) )
+			    & "</text><line x1='0' x2='504' y1='"
+			    & ( FORMAT ( y + 25.4, "0.0", "en-US" ) )
+			    & "' y2='"
+			    & ( FORMAT ( y + 25.4, "0.0", "en-US" ) )
+			    & "' stroke='#2A3456' stroke-opacity='.6'/>", "", [@k], ASC ) )
+			    & "</svg></div>" )
+		displayFolder: HTML
+		lineageTag: e7be34a9-cab8-53af-904e-7de895a11b2a
 
 	/// Capa da visao geral: espera extra, frase, variacao e ilustracao.
 	measure 'HTML capa' =

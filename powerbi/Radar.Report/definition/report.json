@@ -78,6 +78,11 @@
           "type": "Image"
         },
         {
+          "name": "fundo_cidade.png",
+          "path": "fundo_cidade.png",
+          "type": "Image"
+        },
+        {
           "name": "fundo_colados.png",
           "path": "fundo_colados.png",
           "type": "Image"
@@ -136,6 +141,17 @@
         {
           "name": "radarCarrossel02E4BDFE01EB4C8F9F3046BF8481C8FF.pbiviz.json",
           "path": "radarCarrossel02E4BDFE01EB4C8F9F3046BF8481C8FF.pbiviz.json",
+          "type": "CustomVisualMetadata"
+        }
+      ]
+    },
+    {
+      "name": "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254",
+      "type": "CustomVisual",
+      "items": [
+        {
+          "name": "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254.pbiviz.json",
+          "path": "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254.pbiviz.json",
           "type": "CustomVisualMetadata"
         }
       ]

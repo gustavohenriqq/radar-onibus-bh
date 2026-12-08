@@ -40,6 +40,6 @@ table sel_periodo
 				RETURN
 				    UNION (
 				        SELECTCOLUMNS ( dias, "periodo", "Tudo desde 15/09", "ordem", 1, "data", [Date] ),
-				        SELECTCOLUMNS ( FILTER ( dias, [Date] > ultimo - 28 ), "periodo", "Últimos 28 dias", "ordem", 2, "data", [Date] ),
+				        SELECTCOLUMNS ( FILTER ( dias, [Date] > ultimo - 28 ), "periodo", "Últimas 4 semanas", "ordem", 2, "data", [Date] ),
 				        SELECTCOLUMNS ( FILTER ( dias, [Date] > ultimo - 7 ), "periodo", "Últimos 7 dias", "ordem", 3, "data", [Date] )
 				    )

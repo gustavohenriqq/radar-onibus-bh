@@ -165,6 +165,13 @@ def sql_paradas_somas(onde: str) -> str:
             f"from {ESQUEMA}.paradas_28d where {onde} group by stop_id")
 
 
+def sql_parada_tipo(onde: str) -> str:
+    """Somas de um ponto por tipo de dia. Parametro extra no fim: o stop_id."""
+    cols = ", ".join(f"sum({s})::float8 as {s}" for s in SOMAS_PARADA)
+    return (f"select tipo_dia, {cols} from {ESQUEMA}.paradas_28d where {onde} and stop_id = %s "
+            f"group by tipo_dia")
+
+
 SQL_ML_LINHAS = (f"select data_bh, route_id, sum(exemplos)::float8 as exemplos, sum(positivos)::float8 as positivos, "
                  f"sum(alertas)::float8 as alertas, sum(acertos)::float8 as acertos, max(limiar) as limiar "
                  f"from {ESQUEMA}.ml_resumo where conjunto = 'teste' group by data_bh, route_id")

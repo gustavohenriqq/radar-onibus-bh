@@ -77,16 +77,15 @@ def gerar_modelo(host: str, banco: str) -> None:
         gravar(MODELO / "definition" / rel, texto)
 
 
-def visual_proprio() -> dict:
-    """Desempacota o carrossel (recursos/<guid>.pbiviz, gerado em powerbi/carrossel) dentro do relatorio.
+def visual_proprio(guid: str, pasta: str) -> dict:
+    """Desempacota um visual proprio (recursos/<guid>.pbiviz, gerado em powerbi/<pasta>) dentro do relatorio.
 
     O .pbiviz e um zip com package.json e resources/<guid>.pbiviz.json (JS, CSS e icone juntos).
     O PBIR guarda o mesmo par em CustomVisuals/<guid>/ e lista no report.json como pacote CustomVisual.
     """
-    guid = relatorio.CARROSSEL
     pacote = PASTA / "recursos" / f"{guid}.pbiviz"
     if not pacote.exists():
-        sys.exit(f"Falta {pacote.name}: rode npx pbiviz package em powerbi/carrossel e copie o dist para recursos/")
+        sys.exit(f"Falta {pacote.name}: rode powershell -File powerbi/{pasta}/empacotar.ps1")
     destino = RELATORIO / "CustomVisuals" / guid
     with zipfile.ZipFile(pacote) as z:
         for nome in ("package.json", f"resources/{guid}.pbiviz.json"):
@@ -102,7 +101,7 @@ def gerar_relatorio() -> None:
     shutil.rmtree(RELATORIO / "definition", ignore_errors=True)
     shutil.rmtree(RELATORIO / "StaticResources", ignore_errors=True)
     shutil.rmtree(RELATORIO / "CustomVisuals", ignore_errors=True)
-    proprio = visual_proprio()
+    proprios = [visual_proprio(guid, pasta) for guid, pasta in relatorio.PROPRIOS.items()]  # carrossel e cidade
     d = RELATORIO / "definition"
     rr = RELATORIO / "StaticResources" / "RegisteredResources"
     base = RELATORIO / "StaticResources" / "SharedResources" / "BaseThemes"
@@ -139,7 +138,7 @@ def gerar_relatorio() -> None:
             {"name": "RegisteredResources", "type": "RegisteredResources",
              "items": [{"name": "tema-radar.json", "path": "tema-radar.json", "type": "CustomTheme"}]
              + [{"name": n, "path": n, "type": "Image"} for n in imagens]},
-            proprio,
+            *proprios,
         ],
         "settings": {"useStylableVisualContainerHeader": True, "exportDataMode": "AllowSummarized",
                      "defaultDrillFilterOtherVisuals": True, "allowChangeFilterTypes": True,

@@ -1,4 +1,4 @@
-"""Painel publico do radar-onibus-bh (Streamlit), com as 11 paginas do relatorio Power BI.
+"""Painel publico do radar-onibus-bh (Streamlit), com as 12 paginas do relatorio Power BI.
 
 Le o banco de servico (Neon, esquema radar) com o usuario so leitura. As contas sao as de
 painel/consultas.py, as mesmas das medidas do Power BI e as que a conciliacao confere contra os CSVs
@@ -34,7 +34,7 @@ REPO = "https://github.com/gustavohenriqq/radar-onibus-bh"
 TIPOS_DIA = {"dia_util": "Dia útil", "sabado": "Sábado", "domingo_feriado": "Domingo e feriado", "todos": "Todos"}
 FREQS = {"alta": "Alta (até 15 min)", "baixa": "Baixa", "todas": "Todas"}
 FREQ_VALOR = {"alta": True, "baixa": False, "todas": None}
-PERIODOS = {"28d": "Últimos 28 dias", "7d": "Últimos 7 dias", "tudo": "Tudo desde 15/09",
+PERIODOS = {"28d": "Últimas 4 semanas", "7d": "Últimos 7 dias", "tudo": "Tudo desde 15/09",
             "analise": "Janela da análise (15/09 a 05/11)", "datas": "Escolher datas"}
 
 
@@ -92,7 +92,7 @@ def main():
     aviso = st.empty()
     ler_endereco()
     if st.session_state.get("pagina") not in PAGINAS:
-        st.session_state.pagina = "visao"
+        st.session_state.pagina = "cidade"
     st.session_state._ultima_pagina = st.session_state.pagina
 
     ultimo = datetime.now(BH).date() - timedelta(days=1)

@@ -24,7 +24,7 @@ from arte import EDGE  # noqa: E402
 from relatorio import POR_CHAVE, area_html  # noqa: E402
 
 SAIDA = PASTA / "arte" / "html"
-PERIODOS = {"7": "Últimos 7 dias", "28": "Últimos 28 dias", "tudo": "Tudo desde 15/09"}  # apelido sem acento
+PERIODOS = {"7": "Últimos 7 dias", "28": "Últimas 4 semanas", "tudo": "Tudo desde 15/09"}  # apelido sem acento
 
 
 def consulta(dax: str, periodo: str) -> str:

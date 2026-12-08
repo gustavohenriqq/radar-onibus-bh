@@ -1,0 +1,17 @@
+{
+		"version": "1.0.0.0",
+		"author": {"name":"radar-onibus-bh","email":"radar@example.com"},
+		"resources": [
+			{
+				"resourceId": "rId0",
+				"sourceType": 5,
+				"file": "resources/radarCidade84AEB7DA33AF48D7B770BBC88D5F1254.pbiviz.json"
+			}
+		],
+		"visual": {"name":"radarCidade","displayName":"Cidade em 3D","guid":"radarCidade84AEB7DA33AF48D7B770BBC88D5F1254","visualClassName":"Visual","version":"1.0.0.0","description":"Belo Horizonte em 3D: cada torre e um ponto de onibus, a avenida escolhida filtra a pagina.","supportUrl":"https://github.com/gustavohenriqq/radar-onibus-bh","gitHubUrl":"https://github.com/gustavohenriqq/radar-onibus-bh"},
+		"metadata": {
+			"pbivizjson": {
+				"resourceId": "rId0"
+			}
+		}
+	}

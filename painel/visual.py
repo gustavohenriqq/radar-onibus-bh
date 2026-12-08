@@ -323,6 +323,30 @@ div:has(> .st-key-barra) {{ position: sticky; top: 1.2rem; z-index: 60; padding-
 .perg .q .vd {{ margin-top: .9rem; border-radius: 99px; padding: .45rem .9rem; font-weight: 600; font-size: .92rem;
                 color: var(--p); border: 1px solid var(--p); background: color-mix(in srgb, var(--p) 14%, transparent); }}
 
+/* card ao lado do mapa da Cidade (ponto, linha, rua ou avenida escolhidos na cena) */
+.cc .tt {{ color: var(--texto); font-size: 1.45rem; font-weight: 800; font-stretch: 78%; line-height: 1.15;
+           overflow-wrap: anywhere; }}
+.cc .cod {{ display: inline-block; font-family: 'Doto', monospace; font-weight: 900; color: var(--ambar); background: #04050B;
+            border: 1px solid #3A2C12; border-radius: 8px; padding: .12rem .5rem; font-size: 1.2rem; margin-right: .55rem;
+            vertical-align: 2px; }}
+.cc .sub {{ color: var(--suave); font-size: .95rem; line-height: 1.4; margin: .3rem 0 .2rem; }}
+.cc .gr {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: .5rem; margin: .8rem 0 .3rem; }}
+.cc .gr > div {{ min-width: 0; background: var(--painel2); border: 1px solid var(--borda); border-radius: 12px;
+                 padding: .55rem .7rem; color: var(--suave); font-size: .875rem; font-weight: 700; line-height: 1.3; }}
+.cc .gr b {{ display: block; color: var(--c, var(--texto)); font-size: 1.55rem; font-weight: 700; font-stretch: 75%;
+             line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: .1rem; }}
+.cc .gr small {{ display: block; color: var(--suave); font-size: .875rem; font-weight: 500; }}
+.cc .sec {{ color: var(--suave); font-size: .875rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+            margin: 1.25rem 0 .4rem; }}
+.cc .nota {{ color: var(--suave); font-size: .875rem; line-height: 1.45; margin-top: .45rem; }}
+.cc .nota b {{ color: var(--texto); }}
+.cc .dica {{ color: var(--texto); font-size: 1rem; line-height: 1.45; border: 1px dashed color-mix(in srgb, var(--ambar) 45%, var(--borda));
+             border-radius: 12px; padding: .8rem .9rem; margin-top: 1rem; background: rgba(255,179,71,.05); }}
+.cc .lista .nome small {{ font-size: .875rem; color: var(--suave); }}
+.cc .calor .h {{ font-size: .875rem; }}
+.cc .calor .c {{ min-height: 2.1rem; font-size: .875rem; }}
+.st-key-cc_corpo {{ padding-right: .35rem; }}
+
 [data-testid="stCaptionContainer"] p {{ color: var(--apagado); }}
 [data-testid="stExpander"] details {{ background: rgba(17,23,41,.7); border-radius: 14px; }}
 .rodape {{ color: var(--apagado); font-size: .86rem; margin-top: 2rem; padding-top: 1rem;

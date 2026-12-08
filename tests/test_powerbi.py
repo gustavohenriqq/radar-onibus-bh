@@ -62,6 +62,42 @@ def test_visuais_versionados_sao_os_gerados(paginas):
 
 
 # ---------------------------------------------------------------------------
+# Pagina Cidade: a cena do visual proprio e a mesma do painel web
+# ---------------------------------------------------------------------------
+def test_cena_do_visual_e_a_do_painel_web():
+    """powerbi/cidade/src leva copias de painel/cidade (empacotar.ps1 copia antes do pacote)."""
+    fonte = PASTA.parent / "painel" / "cidade"
+    for arq in ("cena.js", "geo.js"):
+        assert (PASTA / "cidade" / "src" / arq).read_bytes() == (fonte / arq).read_bytes(), \
+            f"{arq} diferente de painel/cidade: rode powershell -File powerbi/cidade/empacotar.ps1 e o gerar_pbip.py"
+
+
+def test_cidade_e_a_primeira_pagina(paginas):
+    assert relatorio.PAGINAS[0].chave == "cidade"
+    ordem = json.loads((PAGINAS / "pages.json").read_text(encoding="utf-8"))
+    assert ordem["pageOrder"][0] == ordem["activePageName"] == relatorio.nome_pagina("cidade") == paginas[0].nome
+    # a cena e o visual proprio, e toda medida que ele pede existe no modelo
+    cena = [v for v in paginas[0].visuais if v["visual"]["visualType"] == relatorio.CIDADE]
+    assert len(cena) == 1
+    pedidas = {p["projections"][0]["field"]["Measure"]["Property"]
+               for papel, p in cena[0]["visual"]["query"]["queryState"].items() if papel != "ponto"}
+    assert pedidas == {m for _, m in relatorio.CIDADE_PAPEIS} <= {m[0] for m in modelo.medidas()}
+
+
+def test_visuais_proprios_registrados_no_relatorio():
+    """Cada visual proprio tem pasta em CustomVisuals e pacote no report.json, com o guid do pbiviz.json dele."""
+    pacotes = {p["name"]: p for p in json.loads(
+        (PASTA / "Radar.Report" / "definition" / "report.json").read_text(encoding="utf-8"))["resourcePackages"]
+        if p["type"] == "CustomVisual"}
+    assert set(pacotes) == set(relatorio.PROPRIOS)
+    for guid, pasta in relatorio.PROPRIOS.items():
+        assert json.loads((PASTA / pasta / "pbiviz.json").read_text(encoding="utf-8"))["visual"]["guid"] == guid
+        assert pacotes[guid]["items"] == [{"name": f"{guid}.pbiviz.json", "path": f"{guid}.pbiviz.json",
+                                           "type": "CustomVisualMetadata"}]
+        assert (PASTA / "Radar.Report" / "CustomVisuals" / guid / "resources" / f"{guid}.pbiviz.json").exists()
+
+
+# ---------------------------------------------------------------------------
 # Conferencia DAX x SQL (powerbi/conferencia/conferir.py): a parte que nao pede Desktop
 # ---------------------------------------------------------------------------
 @pytest.fixture(scope="module")

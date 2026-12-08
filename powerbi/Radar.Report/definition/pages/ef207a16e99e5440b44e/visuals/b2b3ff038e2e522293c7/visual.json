@@ -1,0 +1,337 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "b2b3ff038e2e522293c7",
+  "position": {
+    "x": 150,
+    "y": 432,
+    "z": 1700,
+    "height": 610,
+    "width": 1152,
+    "tabOrder": 1700
+  },
+  "visual": {
+    "visualType": "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254",
+    "query": {
+      "queryState": {
+        "ponto": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fato_paradas"
+                    }
+                  },
+                  "Property": "stop_id"
+                }
+              },
+              "queryRef": "fato_paradas.stop_id",
+              "nativeQueryRef": "stop_id"
+            }
+          ]
+        },
+        "nome": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · nome"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · nome",
+              "nativeQueryRef": "Ponto · nome"
+            }
+          ]
+        },
+        "lat": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · latitude"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · latitude",
+              "nativeQueryRef": "Ponto · latitude"
+            }
+          ]
+        },
+        "lon": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · longitude"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · longitude",
+              "nativeQueryRef": "Ponto · longitude"
+            }
+          ]
+        },
+        "extra": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · mapa espera"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · mapa espera",
+              "nativeQueryRef": "Ponto · mapa espera"
+            }
+          ]
+        },
+        "colados": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · colados"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · colados",
+              "nativeQueryRef": "Ponto · colados"
+            }
+          ]
+        },
+        "horas": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · horas"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · horas",
+              "nativeQueryRef": "Ponto · horas"
+            }
+          ]
+        },
+        "linhas": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · linhas"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · linhas",
+              "nativeQueryRef": "Ponto · linhas"
+            }
+          ]
+        },
+        "volume": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Ponto · volume"
+                }
+              },
+              "queryRef": "_Medidas.Ponto · volume",
+              "nativeQueryRef": "Ponto · volume"
+            }
+          ]
+        },
+        "cor": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Cor do ponto"
+                }
+              },
+              "queryRef": "_Medidas.Cor do ponto",
+              "nativeQueryRef": "Cor do ponto"
+            }
+          ]
+        },
+        "vias": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Cidade · vias"
+                }
+              },
+              "queryRef": "_Medidas.Cidade · vias",
+              "nativeQueryRef": "Cidade · vias"
+            }
+          ]
+        },
+        "resumo": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Cidade · resumo"
+                }
+              },
+              "queryRef": "_Medidas.Cidade · resumo",
+              "nativeQueryRef": "Cidade · resumo"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "dropShadow": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "visualHeader": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "padding": [
+        {
+          "properties": {
+            "left": {
+              "expr": {
+                "Literal": {
+                  "Value": "0D"
+                }
+              }
+            },
+            "top": {
+              "expr": {
+                "Literal": {
+                  "Value": "0D"
+                }
+              }
+            },
+            "right": {
+              "expr": {
+                "Literal": {
+                  "Value": "0D"
+                }
+              }
+            },
+            "bottom": {
+              "expr": {
+                "Literal": {
+                  "Value": "0D"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

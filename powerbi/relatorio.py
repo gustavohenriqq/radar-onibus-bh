@@ -16,7 +16,7 @@ from modelo import AMBAR, AZUL, BORDA, FUNDO, NS, PAINEL, PAINEL2, SUAVE, APAGAD
 
 W, H = 1920, 1080
 TRILHO = 104  # largura do menu lateral desenhado na arte
-NAV_TOPO, NAV_ITEM = 168, 80  # primeiro item do menu e altura de cada um (11 paginas ate 1048)
+NAV_TOPO, NAV_ITEM = 168, 73  # primeiro item do menu e altura de cada um (12 paginas ate 1044)
 FONTE = "Segoe UI"
 FONTE_FORTE = "Segoe UI Semibold"
 HTML_VISUAL = "htmlContent443BE3AD55E043BF878BED274D3A6865"  # HTML Content (AppSource, certificado)
@@ -26,10 +26,17 @@ CARROSSEL_PAPEIS = [("nome", "Nome da linha"), ("espera", "Espera média"), ("ex
                     ("colados", "Colados"), ("corte", "Corte sem colagem"), ("parte", "Parte da espera extra"),
                     ("posicao", "Posição"), ("volume", "Volume"), ("tendencia", "Carrossel tendência"),
                     ("rede", "Carrossel rede")]
+CIDADE = "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254"  # visual proprio (powerbi/cidade), vai dentro do PBIP
+# Papel da cidade -> medida (o ponto vem de fato_paradas[stop_id])
+CIDADE_PAPEIS = [("nome", "Ponto · nome"), ("lat", "Ponto · latitude"), ("lon", "Ponto · longitude"),
+                 ("extra", "Ponto · mapa espera"), ("colados", "Ponto · colados"), ("horas", "Ponto · horas"),
+                 ("linhas", "Ponto · linhas"), ("volume", "Ponto · volume"), ("cor", "Cor do ponto"),
+                 ("vias", "Cidade · vias"), ("resumo", "Cidade · resumo")]
+PROPRIOS = {CARROSSEL: "carrossel", CIDADE: "cidade"}  # guid -> pasta do visual em powerbi/
 
 # Filtros do cabecalho: (chave, tabela, coluna, rotulo, x, largura, padrao, unico, busca)
 FILTROS = [
-    ("periodo", "sel_periodo", "periodo", "PERÍODO", 1060, 200, "Últimos 28 dias", True, False),
+    ("periodo", "sel_periodo", "periodo", "PERÍODO", 1060, 200, "Últimas 4 semanas", True, False),
     ("tipo", "dim_tipo_dia", "tipo", "TIPO DE DIA", 1272, 190, None, False, False),
     ("freq", "dim_frequencia", "frequencia_rotulo", "FREQUÊNCIA", 1474, 190, None, False, False),
     ("linha", "dim_linha", "rotulo", "LINHA", 1676, 212, None, False, True),
@@ -90,6 +97,15 @@ class Pag:
 
 
 PAGINAS = [
+    Pag("cidade", "Cidade", "A", "cidade", "BELO HORIZONTE EM 3D", "cidade", [
+        Painel("c_num", 136, 148, 1752, 150, cor=AMBAR),
+        # a cena (visual proprio) pinta o proprio fundo: fica no miolo, abaixo do titulo que a arte desenha
+        Painel("cena", 136, 314, 1180, 742, "01", "A CIDADE", "Onde BH espera mais pelo ônibus",
+               "Cada luz no chão é um ponto: mais quente, mais espera extra · aproxime para ler as ruas · últimas 4 semanas nos pontos: "
+               "não segue o período nem a linha", AMBAR),
+        Painel("c_vias", 1332, 314, 556, 330, "02", "AVENIDAS", "Onde a via pesa", cor=AZUL),
+        Painel("c_piores", 1332, 660, 556, 396, "03", "PIORES PONTOS", "Onde mais se espera a mais", cor=AMBAR),
+    ]),
     Pag("visao", "Visão geral", "Visão", "geral", "A ESPERA NO PONTO", "visao", [
         Painel("hero", 136, 148, 1100, 400, cor=AMBAR),
         Painel("numeros", 1252, 148, 636, 400, "02", "NÚMEROS DO RECORTE", "O tamanho da medição", cor=AZUL),
@@ -113,9 +129,9 @@ PAGINAS = [
         Painel("ranking", 1012, 584, 876, 472, "03", "RANKING", "Onde está a espera extra",
                "As 7 de maior volume · para ver uma linha a fundo, escolha no filtro LINHA e abra a Ficha", AMBAR),
     ]),
-    Pag("pontos", "Pontos", "Pontos", "", "ÚLTIMOS 28 DIAS", "pontos", [
+    Pag("pontos", "Pontos", "Pontos", "", "ÚLTIMAS 4 SEMANAS", "pontos", [
         Painel("mapa", 136, 148, 700, 908, "01", "MAPA", "Espera extra por ponto",
-               "Janela fixa dos últimos 28 dias: não segue o período nem a linha", AMBAR),
+               "Janela fixa dos últimas 4 semanas: não segue o período nem a linha", AMBAR),
         Painel("pnumeros", 852, 148, 1036, 200, "02", "OS PONTOS", "O que o mapa mostra", "", AMBAR),
         Painel("piores", 852, 364, 1036, 692, "03", "PIORES PONTOS", "Onde mais se espera a mais",
                "Ordem pelo volume (espera extra × horas de serviço no ponto) · o número é o mesmo do mapa", AMBAR),
@@ -160,7 +176,7 @@ PAGINAS = [
         Painel("plinhas", 136, 148, 1100, 560, "01", "INTERVALO OU COLADOS", "A espera extra segue os colados",
                "Só alta frequência · cada bolha é uma linha com 0,1% ou mais das horas · r: correlação entre as linhas", VERMELHO),
         Painel("ppontos", 1252, 148, 636, 560, "02", "PONTOS", "Ponto cheio não espera mais",
-               "Últimos 28 dias, pontos pelo número de linhas · não segue período nem linha", AMBAR),
+               "Últimas 4 semanas, pontos pelo número de linhas · não segue período nem linha", AMBAR),
         Painel("pdias", 136, 724, 1100, 332, "03", "TIPO DE DIA", "Dia útil, sábado e domingo",
                "Ignora o filtro de tipo de dia · tracejado: todos os dias", AZUL),
         Painel("pleitura", 1252, 724, 636, 332, "04", "LEITURA", "O que muda na prática", "", VERDE),
@@ -171,7 +187,7 @@ PAGINAS = [
         Painel("operacao", 1012, 148, 876, 560, "02", "OPERAÇÃO", "Cinco ajustes na circulação",
                "Cada número segue o recorte dos filtros · a previsão vem do teste da fase 5", VERDE),
         Painel("corredores", 1012, 724, 876, 332, "03", "CORREDORES", "Onde a via pesa",
-               "Últimos 28 dias, média dos pontos da avenida · tracejado: a rede · prioridade começa pela 1ª", AZUL),
+               "Últimas 4 semanas, média dos pontos da avenida · tracejado: a rede · prioridade começa pela 1ª", AZUL),
     ]),
 ]
 VISIVEIS = PAGINAS
@@ -184,6 +200,15 @@ def area_html(p: Painel) -> tuple[int, int, int, int]:
         return p.x, p.y, p.w, p.h
     x, y, w, h = p.miolo()
     return x, y + p.html_topo, w, h - p.html_topo
+
+
+def area_cena(p: Painel) -> tuple[int, int, int, int]:
+    """Onde fica a cena 3D: o miolo do painel com margem menor que a do HTML (a cena tem cantos proprios).
+
+    A largura e a BASE_W de powerbi/cidade/src/visual.ts: mudou aqui, muda la.
+    """
+    x, y, w, _ = p.miolo(14)
+    return x, y, w, p.h - p.topo - 14
 
 
 # ---------------------------------------------------------------------------
@@ -310,6 +335,13 @@ class Pagina:
             estado[papel] = {"projections": [proj_medida(medida)]}
         return self.add(p.chave, p.x, p.y, p.w, p.h, {"visualType": CARROSSEL, "query": {"queryState": estado}})
 
+    # --- cidade em 3D (visual proprio): a avenida escolhida filtra a pagina por ponto ----------------
+    def cidade(self, p: Painel) -> str:
+        estado = {"ponto": {"projections": [proj_coluna("fato_paradas", "stop_id")]}}
+        for papel, medida in CIDADE_PAPEIS:
+            estado[papel] = {"projections": [proj_medida(medida)]}
+        return self.add(p.chave, *area_cena(p), {"visualType": CIDADE, "query": {"queryState": estado}})
+
     def paineis_html(self) -> None:
         from paineis import PAINEIS
         for (pag, painel), (medida, _, _) in PAINEIS.items():
@@ -402,6 +434,8 @@ def construir() -> list[Pagina]:
                            padrao=0.5, horizontal=True, texto=16)
         if pag.chave == "ficha":
             pg.carrossel(pag.p("carrossel"))
+        if pag.chave == "cidade":
+            pg.cidade(pag.p("cena"))
         pg.paineis_html()
         paginas.append(pg)
     return paginas

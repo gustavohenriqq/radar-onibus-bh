@@ -14,7 +14,7 @@ nenhum numero e recalculado aqui. Ordenar, escolher as N maiores e posicionar e 
 from __future__ import annotations
 
 from modelo import (AMBAR, APAGADO, AZUL, BORDA, ESCALA, FAIXAS, FUNDO, PAINEL, PAINEL2, SUAVE, TEXTO, VERDE, VERMELHO,
-                    quebrar)
+                    quebrar, tabela_vias)
 
 NUM = "Bahnschrift, DIN Alternate, Segoe UI, sans-serif"
 FRASE = "Segoe UI, sans-serif"
@@ -190,7 +190,7 @@ def azulejo(x: int, y: int, w: int, h: int, rotulo: str, valor: D, nota: str, co
 
 def faixa_numeros(w: int, itens: list, y_rot: int = 52, y_val: int = 126, y_nota: int = 162, tam: int = 64,
                   x0: int = 0, h: int = 190, tam_rot: int = 15, tam_nota: int = 17) -> list:
-    """Numeros lado a lado separados por fios: (rotulo, valor D, nota, cor)."""
+    """Numeros lado a lado separados por fios: (rotulo, valor D, nota, cor). A nota pode ser um trecho DAX."""
     col = (w - x0) / len(itens)
     partes = []
     for i, (rot, val, nota, cor) in enumerate(itens):
@@ -201,8 +201,10 @@ def faixa_numeros(w: int, itens: list, y_rot: int = 52, y_val: int = 126, y_nota
         x = xi + (34 if i or x0 == 0 else 0)
         partes += [texto(x, y_rot, rot, tam_rot, SUAVE, 700, espaco=1.6 if tam_rot > 13 else 1.1),
                    f"<text x='{x - 2}' y='{y_val}' font-size='{tam}' font-weight='700' fill='{cor}'>", val, "</text>"]
-        if nota:
-            partes.append(nota if isinstance(nota, D) else texto(x, y_nota, nota, tam_nota, SUAVE, 400, fonte=FRASE))
+        if isinstance(nota, D):
+            partes += [abre_texto(x, y_nota, tam_nota, SUAVE, 400, fonte=FRASE), nota, "</text>"]
+        elif nota:
+            partes.append(texto(x, y_nota, nota, tam_nota, SUAVE, 400, fonte=FRASE))
     return partes
 
 
@@ -1259,44 +1261,40 @@ def html_operacao(w: int, h: int) -> str:
             f'    CONCATENATEX ( um, {svg(w, h, corpo)}, "" ) )')
 
 
-VIAS = [("Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich"), ("Cristiano Machado", "Av. Cristiano Machado"),
-        ("Raja Gabaglia", "Av. Raja Gabaglia"), ("Ursula Paulino", "R. Úrsula Paulino"),
-        ("Nossa Senhora do Carmo", "Av. N. Sra. do Carmo"), ("Amazonas", "Av. Amazonas"),
-        ("Dom Pedro II", "Av. Dom Pedro II"), ("Afonso Pena", "Av. Afonso Pena"),
-        ("Carlos Luz", "Av. Pres. Carlos Luz"), ("Antonio Carlos", "Av. Pres. Antônio Carlos"),
-        ("Contorno", "Av. do Contorno")]
-TOP_VIAS = 5
+TOP_VIAS = 5  # as avenidas (VIAS) e o corte de horas estao no modelo.py
 
 
-def html_corredores(w: int, h: int) -> str:
-    """As avenidas de maior espera extra media nos pontos (ultimos 28 dias), contra a media da rede."""
+def html_corredores(w: int, h: int, bx: int = 300, bl: int = 330, letras: tuple = (18, 19, 17),
+                    sem_ponto: bool = False) -> str:
+    """As avenidas de maior espera extra media nos pontos (ultimos 28 dias), contra a media da rede.
+
+    bx e bl: onde comeca e quanto mede a barra; letras: tamanho do rotulo, do valor e dos colados.
+    sem_ponto: ignora o filtro de fato_paradas[stop_id] (pagina Cidade, onde a cena filtra os pontos).
+    """
     rh = h / TOP_VIAS
-    bx, bl, xc = 300, 330, w
+    xc = w
+    t_rot, t_val, t_col = letras
     yt = f"y + {rh / 2 + 6:.1f}"
     item = junta(
-        "<text x='0' y='", c(yt), f"' font-size='18' font-weight='600' fill='{TEXTO}' font-family='{FRASE}'>",
+        "<text x='0' y='", c(yt), f"' font-size='{t_rot}' font-weight='600' fill='{TEXTO}' font-family='{FRASE}'>",
         D("[rot]"), "</text>",
         f"<rect x='{bx}' y='", c(f"y + {rh / 2 - 10:.1f}"), "' width='", c(f"[@e] / topo * {bl}"),
         f"' height='20' rx='4' fill='{AMBAR}'/>",
         "<text x='", c(f"{bx + 10} + [@e] / topo * {bl}"), "' y='", c(yt),
-        f"' font-size='19' font-weight='700' fill='{AMBAR}'>+", f("[@e]", "0.00"), "</text>",
-        f"<text x='{xc}' y='", c(yt), f"' font-size='17' fill='{SUAVE}' text-anchor='end' font-family='{FRASE}'>"
+        f"' font-size='{t_val}' font-weight='700' fill='{AMBAR}'>+", f("[@e]", "0.00"), "</text>",
+        f"<text x='{xc}' y='", c(yt), f"' font-size='{t_col}' fill='{SUAVE}' text-anchor='end' font-family='{FRASE}'>"
         f"<tspan font-weight='700' fill='{VERMELHO}'>", f("[@c]", "0%"), "</tspan> colados</text>")
     xr = f"{bx} + rede / topo * {bl}"
     corpo = junta(
         D(f'CONCATENATEX ( r, VAR y = ( [@k] - 1 ) * {rh:.2f} RETURN {item}, "", [@k], ASC )'),
         "<line x1='", c(xr), "' x2='", c(xr), f"' y1='2' y2='{h - 2}' stroke='{TEXTO}' stroke-opacity='.75' "
         "stroke-width='2' stroke-dasharray='6 5'/>")
-    linhas = ",\n        ".join(f"{{ {lit(k)}, {lit(rot)} }}" for k, rot in VIAS)
-    no_via = ("VAR _via = [k] RETURN CALCULATE ( {m}, FILTER ( ALL ( fato_paradas[stop_name] ), "
-              "CONTAINSSTRING ( fato_paradas[stop_name], _via ) ) )")
-    return (f'VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {{\n        {linhas} }} )\n'
-            f'VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", {no_via.format(m="[Ponto · espera extra]")},\n'
-            f'        "@c", {no_via.format(m="[Ponto · colados]")},\n'
-            f'        "@h", {no_via.format(m="[Ponto · horas]")} ), [@h] >= 5000 )\n'
-            f"VAR tp = TOPN ( {TOP_VIAS}, t, [@e], DESC, [k], ASC )\n"
+    rede = ("CALCULATE ( [Ponto · espera extra], REMOVEFILTERS ( fato_paradas[stop_id] ) )" if sem_ponto
+            else "[Ponto · espera extra]")
+    return (tabela_vias(sem_ponto)
+            + f"VAR tp = TOPN ( {TOP_VIAS}, t, [@e], DESC, [k], ASC )\n"
             f'VAR r = ADDCOLUMNS ( tp, "@k", {posicao("tp", "@e", "[k]")} )\n'
-            "VAR rede = [Ponto · espera extra]\n"
+            f"VAR rede = {rede}\n"
             "VAR topo = MAX ( MAXX ( tp, [@e] ), rede ) * 1.15\n"
             f"RETURN\n    IF ( COUNTROWS ( tp ) = 0, {vazio(w, h)},\n    {svg(w, h, corpo)} )")
 
@@ -1452,9 +1450,76 @@ def html_porque_leitura(w: int, h: int) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Cidade: a cena 3D e um visual proprio (powerbi/cidade); em volta dela, tres paineis HTML
+# ---------------------------------------------------------------------------
+def html_cidade_num(w: int, h: int) -> str:
+    """Os quatro numeros do recorte, os mesmos da faixa do painel web (q_cnumeros)."""
+    variacao = D(junta("<tspan fill='", D("[Cor da variação]"), "'>", D("[Texto da variação]"), "</tspan>"))
+    itens = [("ESPERA EXTRA POR IDA AO PONTO",
+              D(junta("+", f("[Espera extra]", "0.00"), "<tspan font-size='26' dx='8'>min</tspan>")), variacao, AMBAR),
+             ("ESPERA MÉDIA NO PONTO",
+              D(junta(f("[Espera média]", "0.0"), "<tspan font-size='26' dx='8'>min</tspan>")),
+              D(junta(f("[Espera regular]", "0.0"), " min com intervalos iguais")), AZUL),
+             ("INTERVALOS COLADOS", f("[Colados]", "0.0%"), "menos de 1/4 do intervalo médio", VERMELHO),
+             ("CORTE SEM COLAGEM", f("[Corte sem colagem]", "0%"), "da espera extra sumiria", VERDE)]
+    partes = faixa_numeros(w, itens, 40, 100, 130, 56, h=h)
+    return f"IF ( ISBLANK ( [Intervalos] ), {vazio(w, h)},\n    {svg(w, h, junta(*partes))} )"
+
+
+def html_cidade_vias(w: int, h: int) -> str:
+    """O ranking das avenidas, estreito. Nao encolhe quando a cena filtra os pontos de uma avenida."""
+    return html_corredores(w, h, bx=206, bl=116, letras=(16, 17, 15), sem_ponto=True)
+
+
+def html_cidade_piores(w: int, h: int) -> str:
+    """Os 10 pontos de maior volume, estreito. Segue o filtro da cena: com uma avenida escolhida, sao os
+    piores dela. O numero e a posicao entre todos os pontos do mapa, a mesma dos pinos da cena."""
+    hy = 30
+    rh = (h - hy) / 10
+    bx, bl = 290, 90
+    cab = junta(
+        texto(0, 16, "Nº", 13, SUAVE, 700, espaco=1.2),
+        abre_texto(44, 16, 13, SUAVE, 700, espaco=1.2),
+        D('IF ( ISFILTERED ( fato_paradas[stop_id] ), "PONTOS DA AVENIDA", "PONTO" )'), "</text>",
+        texto(bx, 16, "ESPERA EXTRA", 13, SUAVE, 700, espaco=1.2),
+        texto(w, 16, "COLADOS", 13, SUAVE, 700, "end", espaco=1.2))
+    yt = f"y + {rh / 2 + 5:.1f}"
+    linha = junta(
+        "<rect x='0' y='", c(f"y + {rh / 2 - 10:.1f}"), f"' width='34' height='20' rx='10' fill='{TEXTO}'/>",
+        "<text x='17' y='", c(f"y + {rh / 2 + 4.5:.1f}"), f"' font-size='13' font-weight='700' fill='{FUNDO}' "
+        "text-anchor='middle'>", f("[@pos]", "0"), "</text>",
+        "<text x='44' y='", c(yt), f"' font-size='15' fill='{TEXTO}' font-family='{FRASE}'>",
+        esc(corta("[@nome]", 30)), "</text>",
+        f"<rect x='{bx}' y='", c(f"y + {rh / 2 - 6:.1f}"), "' width='", c(f"[@e] / emax * {bl}"),
+        f"' height='12' rx='3' fill='{AMBAR}'/>",
+        "<text x='", c(f"{bx + 7} + [@e] / emax * {bl}"), "' y='", c(yt),
+        f"' font-size='15' font-weight='700' fill='{TEXTO}'>+", f("[@e]", "0.00"), "</text>",
+        f"<text x='{w}' y='", c(yt), f"' font-size='15' fill='{VERMELHO}' text-anchor='end'>", f("[@c]", "0.0%"), "</text>",
+        "<line x1='0' x2='", str(w), "' y1='", c(f"y + {rh:.1f}"), "' y2='", c(f"y + {rh:.1f}"),
+        f"' stroke='{BORDA}' stroke-opacity='.6'/>")
+    corpo = junta(D(cab), D(
+        f'CONCATENATEX ( r10, VAR y = {hy} + ( [@k] - 1 ) * {rh:.2f} RETURN {linha}, "", [@k], ASC )'))
+    return (tabela_pontos(10)
+            # todos os pontos do mapa, sem o filtro da cena: a posicao e contada entre eles
+            + 'VAR todos = CALCULATETABLE (\n'
+              '        FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],\n'
+              '            "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) ),\n'
+              '        REMOVEFILTERS ( fato_paradas[stop_id] ) )\n'
+              'VAR r10 = ADDCOLUMNS ( r, "@nome", CALCULATE ( MAX ( fato_paradas[stop_name] ) ), "@c", [Ponto · colados],\n'
+              f'        "@pos", {posicao("todos", "@v", "fato_paradas[stop_id]")} )\n'
+              "VAR emax = MAXX ( r10, [@e] )\n"
+              f"RETURN\n    IF ( COUNTROWS ( t ) = 0, {vazio(w, h)},\n    {svg(w, h, corpo)} )")
+
+
+# ---------------------------------------------------------------------------
 # Registro: (pagina, painel) -> (medida, funcao, doc). O relatorio poe o visual na area do painel.
 # ---------------------------------------------------------------------------
 PAINEIS = {
+    ("cidade", "c_num"): ("HTML cidade números", html_cidade_num, "Espera extra, espera media, colados e corte do recorte."),
+    ("cidade", "c_vias"): ("HTML cidade avenidas", html_cidade_vias,
+                           "Avenidas de maior espera extra nos pontos, sem o filtro de ponto da cena."),
+    ("cidade", "c_piores"): ("HTML cidade piores pontos", html_cidade_piores,
+                             "Os 10 pontos de maior volume: da rede, ou da avenida escolhida na cena."),
     ("visao", "hero"): ("HTML capa", html_capa, "Capa da visao geral: espera extra, frase, variacao e ilustracao."),
     ("visao", "numeros"): ("HTML números", html_numeros, "Azulejos com o tamanho da medicao."),
     ("visao", "dia"): ("HTML dia a dia", html_dia, "Espera extra por dia, media do periodo e eventos numerados."),
