@@ -1,24 +1,31 @@
-"""As 11 paginas do painel web, na ordem e com os quadros do Power BI (powerbi/relatorio.py).
+"""As 12 paginas do painel web, na ordem e com os quadros do Power BI (powerbi/relatorio.py).
 
 Todo numero sai das somas de radar.linha_dia_faixa (e das outras tabelas do esquema radar) com a conta de
 painel/consultas.py: as mesmas formulas das medidas do Power BI, entao os dois mostram o mesmo numero.
 """
+import json
+import re
+from collections import defaultdict
 from datetime import date, timedelta
-from math import ceil
+from functools import lru_cache
+from math import ceil, floor, hypot
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
+import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 
 from painel.banco import SemDado, dados, painel, quadro
+from painel.cidade.gerar_geo import CURTO, chave_nome
 from painel.consultas import (SOMAS, SQL_ML_LINHAS, SQL_QUALIDADE, agrega, filtro, filtro_paradas, metricas,
-                              sql_hist, sql_paradas_somas, sql_somas, total)
+                              sql_hist, sql_parada_tipo, sql_paradas_somas, sql_somas, total)
 from painel.eventos import EVENTOS, FALHA_S
 from painel.formato import br, data_br, pct
-from painel.visual import (AMBAR, APAGADO, AZUL, FUNDO, SUAVE, TEXTO, VERDE, VERMELHO, azulejos,
+from painel.visual import (AMBAR, APAGADO, AZUL, BORDA, ESCALA, FUNDO, PAINEL, SUAVE, TEXTO, VERDE, VERMELHO, azulejos,
                            barra, cor_escala, esc, escala_legenda, estilo, grafico, md, rgb, sparkline)
 
 INICIO = date(2026, 9, 15)
@@ -232,7 +239,9 @@ def variacao(f, extra: float) -> tuple[str, str]:
         return "Sem período anterior completo para comparar", SUAVE
     d = extra - ant["excesso_min"]
     seta = "▲ +" if d > 0 else "▼ −"
-    return f"{seta}{br(abs(d), 2)} min contra os {n} dias anteriores", (VERMELHO if d > 0 else VERDE if d < 0 else SUAVE)
+    antes = ("a semana anterior" if n == 7 else f"as {n // 7} semanas anteriores" if n % 7 == 0
+             else f"os {n} dias anteriores")
+    return f"{seta}{br(abs(d), 2)} min contra {antes}", (VERMELHO if d > 0 else VERDE if d < 0 else SUAVE)
 
 
 def q_capa(f):
@@ -586,7 +595,7 @@ def q_pnumeros(f):
     md(azulejos([(f"Com {HORAS_MIN_PARADA} h ou mais", br(len(m), 0), "pontos no mapa", TEXTO),
                  ("Espera extra média", f"+{br(extra_de(m), 2)} min", "nos pontos do mapa", AMBAR),
                  ("Os 10 piores somam", pct(top10), "da espera extra do mapa", VERMELHO),
-                 ("Janela", "28 dias", janela.replace(" ", " "), SUAVE)], cols=4))
+                 ("Janela", "4 semanas", janela.replace(" ", " "), SUAVE)], cols=4))
 
 
 def q_piores(f):
@@ -606,7 +615,7 @@ def pg_pontos(f):
     a, b = st.columns([1, 1.35], gap="medium")
     with a:
         painel("p_mapa", AMBAR, lambda: q_mapa(f), "01", "MAPA", "Espera extra por ponto",
-               "Janela fixa dos últimos 28 dias: não segue o período nem a linha")
+               "Janela fixa dos últimas 4 semanas: não segue o período nem a linha")
     with b:
         painel("p_num", AMBAR, lambda: q_pnumeros(f), "02", "OS PONTOS", "O que o mapa mostra")
         st.write("")
@@ -1139,7 +1148,7 @@ def pg_porque(f):
                "Só alta frequência · cada bolha é uma linha com 0,1% ou mais das horas · r: correlação entre as linhas")
     with b:
         painel("w_pts", AMBAR, lambda: q_ppontos(f), "02", "PONTOS", "Ponto cheio não espera mais",
-               "Últimos 28 dias, pontos pelo número de linhas · não segue período nem linha")
+               "Últimas 4 semanas, pontos pelo número de linhas · não segue período nem linha")
     st.write("")
     a, b = st.columns([1.72, 1], gap="medium")
     with a:
@@ -1163,6 +1172,7 @@ VIAS = [("Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich"), ("Cristiano Machad
         ("Carlos Luz", "Av. Pres. Carlos Luz"), ("Antonio Carlos", "Av. Pres. Antônio Carlos"),
         ("Contorno", "Av. do Contorno")]
 TOP_VIAS = 5
+HORAS_MIN_VIA = 5000  # horas de servico nos pontos para a avenida entrar
 
 
 def trajeto(nome: str) -> str:
@@ -1256,26 +1266,35 @@ def q_operacao(f):
                f'<div><b>{t_}</b><span>{l1}</span><em>{l2}</em></div></div>' for c, v, s, t_, l1, l2 in itens))
 
 
-def q_corredores(f):
-    p = paradas(f)
-    rede = extra_de(p)
+def vias_do_recorte(p: pd.DataFrame) -> list[tuple]:
+    """(chave, rotulo, espera extra, colados, horas) das avenidas com 5.000 h ou mais nos pontos,
+    da maior espera extra para a menor. O ponto entra na avenida pelo nome."""
     nomes = p["stop_name"].fillna("").str.lower()
     vias = []
     for k, rot in VIAS:
         g = p[nomes.str.contains(k.lower(), regex=False)]
-        if g["soma"].sum() / 3600 >= 5000:
-            vias.append((rot, extra_de(g), g["colados"].sum() / g["n"].sum(), g["soma"].sum() / 3600))
-    vias = sorted(vias, key=lambda x: (-x[1], x[0]))[:TOP_VIAS]
-    if not vias:
-        raise SemDado
-    topo = max(max(v[1] for v in vias), rede) * 1.15
+        if g["soma"].sum() / 3600 >= HORAS_MIN_VIA:
+            vias.append((k, rot, extra_de(g), g["colados"].sum() / g["n"].sum(), g["soma"].sum() / 3600))
+    return sorted(vias, key=lambda x: (-x[2], x[1]))
+
+
+def lista_vias(vias: list[tuple], rede: float) -> str:
+    topo = max(max(v[2] for v in vias), rede) * 1.15
     linhas = [[f'<span class="k">{i}</span>', f'<div class="nome"><b>{esc(rot)}</b><small>{br(h, 0)} h nos pontos'
                '</small></div>', barra(e, topo, f"+{br(e, 2)}", AZUL, ref=rede),
                f'<span class="num" style="color:{VERMELHO}">{pct(c)}</span>']
-              for i, (rot, e, c, h) in enumerate(vias, 1)]
-    md(lista("1.4rem minmax(0,1.1fr) minmax(0,1fr) 3.8rem", ["#", "Via", "Espera extra (min)", "Colados"], linhas,
-             "1.2rem minmax(0,1fr) 7.5rem", ocultar=(3,))
-       + f'<div class="refleg">tracejado: a rede, +{br(rede, 2)}</div>')
+              for i, (_, rot, e, c, h) in enumerate(vias, 1)]
+    return (lista("1.4rem minmax(0,1.1fr) minmax(0,1fr) 3.8rem", ["#", "Via", "Espera extra (min)", "Colados"], linhas,
+                  "1.2rem minmax(0,1fr) 7.5rem", ocultar=(3,))
+            + f'<div class="refleg">tracejado: a rede, +{br(rede, 2)}</div>')
+
+
+def q_corredores(f):
+    p = paradas(f)
+    vias = vias_do_recorte(p)[:TOP_VIAS]
+    if not vias:
+        raise SemDado
+    md(lista_vias(vias, extra_de(p)))
 
 
 def pg_acoes(f):
@@ -1288,17 +1307,612 @@ def pg_acoes(f):
                "Cada número segue o recorte dos filtros · a previsão vem do teste da fase 5")
         st.write("")
         painel("a_vias", AZUL, lambda: q_corredores(f), "03", "CORREDORES", "Onde a via pesa",
-               "Últimos 28 dias, média dos pontos da avenida · tracejado: a rede · prioridade começa pela 1ª")
+               "Últimas 4 semanas, média dos pontos da avenida · tracejado: a rede · prioridade começa pela 1ª")
+
+
+# ---------------------------------------------------------------------------
+# 0. Cidade: BH em 3D (pontos dos ultimos 28 dias)
+# ---------------------------------------------------------------------------
+# A cena (painel/cidade/cena.js) so desenha: espera extra, colados, cor e posicao saem daqui, prontos.
+_cena = components.declare_component("radar_cidade", path=str(Path(__file__).parent / "cidade"))
+GEO_JS = Path(__file__).parent / "cidade" / "geo.js"
+RAIO_PONTO = 35     # m: a linha passa no ponto se o tracado dela chega a essa distancia
+CEL_INDICE = 100    # m: grade do indice dos tracados
+RAIO_MAX = 150      # m: ate onde busca quando o banco conta mais linhas no ponto que as achadas em RAIO_PONTO
+LONGO = [(" " + curto, " " + longo) for longo, curto in CURTO]   # "R. " -> "Rua ", as abreviacoes do geo.js ao contrario
+FOCOS = ("ponto", "linha", "rua", "via")
+
+
+def na_via(m: pd.DataFrame, k: str) -> pd.Series:
+    return m["stop_name"].fillna("").str.lower().str.contains(k.lower(), regex=False)
+
+
+@lru_cache(maxsize=1)
+def geo_cena() -> dict:
+    """O geo.js da cena (var RADAR_GEO = {...};), lido uma vez por processo."""
+    t = GEO_JS.read_text(encoding="utf-8")
+    return json.loads(t[t.index("{"):t.rindex("};") + 1])
+
+
+def desenho(q: float, plano: list) -> list[tuple[float, float]]:
+    """Tracado do geo.js ([x0, z0, dx1, dz1, ...] em unidades de q metros) em metros."""
+    x, z = plano[0], plano[1]
+    pts = [(x * q, z * q)]
+    for i in range(2, len(plano) - 1, 2):
+        x += plano[i]
+        z += plano[i + 1]
+        pts.append((x * q, z * q))
+    return pts
+
+
+def metros_geo(lat: float, lon: float) -> tuple[float, float]:
+    g = geo_cena()
+    return (lon - g["lon0"]) * g["mx"], (lat - g["lat0"]) * g["mz"]
+
+
+@lru_cache(maxsize=1)
+def _indice_tracados() -> dict:
+    """Celula de CEL_INDICE m -> trechos de tracado (indice da linha, ax, az, bx, bz) a ate RAIO_PONTO dela.
+    O trecho e amostrado a cada meia celula e entra nas celulas vizinhas de cada amostra (RAIO_PONTO < CEL_INDICE)."""
+    g = geo_cena()
+    idx = defaultdict(list)
+    for i, l in enumerate(g["linhas"]):
+        p = desenho(g["q"], l[3])
+        for (ax, az), (bx, bz) in zip(p, p[1:]):
+            n = max(1, ceil(hypot(bx - ax, bz - az) / (CEL_INDICE / 2)))
+            cels = {(floor((ax + (bx - ax) * k / n) / CEL_INDICE), floor((az + (bz - az) * k / n) / CEL_INDICE))
+                    for k in range(n + 1)}
+            trecho = (i, ax, az, bx, bz)
+            for c in {(cx + a, cz + b) for cx, cz in cels for a in (-1, 0, 1) for b in (-1, 0, 1)}:
+                idx[c].append(trecho)
+    return idx
+
+
+def _distancia(x: float, z: float, ax: float, az: float, bx: float, bz: float) -> float:
+    dx, dz = bx - ax, bz - az
+    c = dx * dx + dz * dz
+    u = max(0.0, min(1.0, ((x - ax) * dx + (z - az) * dz) / c)) if c else 0.0
+    return hypot(x - ax - u * dx, z - az - u * dz)
+
+
+def linhas_perto(lat: float, lon: float, minimo: int = 0) -> list[str]:
+    """Numeros das linhas (= route_id) com tracado no geo.js a ate RAIO_PONTO m do ponto, na ordem das viagens.
+    O tracado do geo.js e simplificado: se vierem menos que `minimo` (quantas linhas o banco conta no ponto),
+    completa com as mais proximas a ate RAIO_MAX m."""
+    x, z = metros_geo(lat, lon)
+    cx, cz = floor(x / CEL_INDICE), floor(z / CEL_INDICE)
+    idx, perto = _indice_tracados(), {}
+    for c in [(cx, cz)] + ([(cx + a, cz + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b] if minimo else []):
+        for i, ax, az, bx, bz in idx.get(c, ()):
+            d = _distancia(x, z, ax, az, bx, bz)
+            if d < perto.get(i, RAIO_MAX + 1):
+                perto[i] = d
+    acha = {i for i, d in perto.items() if d <= RAIO_PONTO}
+    if len(acha) < minimo:
+        resto = sorted((d, i) for i, d in perto.items() if i not in acha and d <= RAIO_MAX)
+        acha |= {i for _, i in resto[:minimo - len(acha)]}
+    linhas = geo_cena()["linhas"]
+    return [linhas[i][0] for i in sorted(acha)]
+
+
+@lru_cache(maxsize=1)
+def _ruas() -> dict:
+    """Rotulo da rua no geo.js -> numeros das linhas que andam nela."""
+    return {n[0]: (n[3] if len(n) > 3 else []) for n in geo_cena()["nomes"]}
+
+
+def linhas_rua(rotulo: str) -> list[str]:
+    return list(_ruas().get(rotulo, []))
+
+
+def norm_rua(nome: str) -> str:
+    """Nome comparavel: abreviacao por extenso (R. -> Rua), sem acento, minusculo, z vira s."""
+    s = f" {nome or ''} "
+    for curto, longo in LONGO:
+        s = s.replace(curto, longo)
+    return chave_nome(s)
+
+
+def casa_rua(nomes: pd.Series, rua: str) -> pd.Series:
+    """Pontos da rua: o stop_name comeca pelo nome da rua e depois vem espaco e numero, ou nada."""
+    padrao = re.compile(rf"^{re.escape(norm_rua(rua))}(?: \d|$)")
+    return nomes.fillna("").map(lambda s: bool(padrao.match(norm_rua(s)))).astype(bool)
+
+
+def rua_da_via(k: str) -> str | None:
+    """O nome de rua do geo.js de uma avenida de VIAS: o rotulo igual, ou o que contem a chave (y = i)."""
+    ruas = _ruas()
+    alvo = norm_rua(dict(VIAS).get(k, k))
+    for nome in ruas:
+        if norm_rua(nome) == alvo:
+            return nome
+    solto = norm_rua(k).replace("y", "i")
+    cands = [n for n in ruas if solto in norm_rua(n).replace("y", "i")]
+    return max(cands, key=lambda n: (len(ruas[n]), n)) if cands else None
+
+
+def cena_dados(f) -> dict:
+    p, m = paradas(f), pontos_mapa(f)
+    vias = vias_do_recorte(p)
+    marcas = [[] for _ in range(len(m))]
+    for k, *_ in vias:
+        for i in np.flatnonzero(na_via(m, k).to_numpy()):
+            marcas[i].append(k)
+    pontos = [dict(id=str(i), nome=n or "", lat=round(la, 5), lon=round(lo, 5), extra=round(e, 3), colados=round(c, 4),
+                   horas=round(h, 1), linhas=int(li) if li == li else 0, cor=cor_escala(e)[0],
+                   pos=int(po) if po <= 10 else 0, vias=v)
+              for i, n, la, lo, e, c, h, li, po, v in zip(m["stop_id"], m["stop_name"], m["lat"], m["lon"], m["excesso_min"],
+                                                          m["colados_pct"].fillna(0), m["horas"], m["linhas"],
+                                                          m["posicao"], marcas)]
+    janela = f'{data_br(m["janela_ini"].min())[:5]} a {data_br(m["janela_fim"].max())[:5]}'
+    return dict(pontos=pontos, vias=[dict(k=k, rot=rot, extra=e, colados=c, horas=h) for k, rot, e, c, h in vias],
+                rede=dict(pontos=len(m), extra=extra_de(m), janela=janela),
+                escala=[[f"até {br(lim, 1)} min" if lim else "mais", cor] for lim, cor in ESCALA])
+
+
+def foco_atual() -> dict | None:
+    """O que o card mostra: o ultimo clique na cena ({"tipo", "id"}) ou a avenida escolhida no seletor."""
+    fo = st.session_state.get("foco_cidade")
+    if isinstance(fo, dict) and fo.get("tipo") in FOCOS and fo.get("id") not in (None, ""):
+        return fo
+    v = st.session_state.get("via_cidade")
+    return {"tipo": "via", "id": v} if v else None
+
+
+def foco_da_cena(f, fo: dict | None) -> dict | None:
+    """d["foco"] da cena: as linhas a acender e os pontos a destacar. A avenida tem o proprio destaque (d["sel"])."""
+    if not fo or fo["tipo"] not in ("ponto", "linha", "rua"):
+        return None
+    tipo, ident = fo["tipo"], str(fo["id"])
+    linhas, pontos = [], []
+    if tipo == "linha":
+        linhas = [ident]
+    elif tipo == "ponto":
+        pontos = [ident]
+        try:
+            m = pontos_mapa(f)
+            x = m[m["stop_id"].astype(str) == ident]
+            if not x.empty:
+                n = x["linhas"].iloc[0]
+                linhas = linhas_perto(float(x["lat"].iloc[0]), float(x["lon"].iloc[0]), int(n) if pd.notna(n) else 0)
+        except SemDado:
+            pass
+    else:
+        linhas = linhas_rua(ident)
+        try:
+            m = pontos_mapa(f)
+            pontos = [str(s) for s in m.loc[casa_rua(m["stop_name"], ident), "stop_id"]]
+        except SemDado:
+            pass
+    return dict(tipo=tipo, id=ident, linhas=linhas, pontos=pontos)
+
+
+def q_cena(f):
+    d = cena_dados(f)
+    d["sel"] = st.session_state.get("via_cidade")
+    d["foco"] = foco_da_cena(f, foco_atual())
+    cores = dict(FUNDO=FUNDO, PAINEL=PAINEL, BORDA=BORDA, TEXTO=TEXTO, SUAVE=SUAVE, APAGADO=APAGADO, AMBAR=AMBAR,
+                 AZUL=AZUL, VERDE=VERDE, VERMELHO=VERMELHO)
+    clique = _cena(dados=d, cores=cores, altura=660, key="cena_cidade", default=None)
+    # Valor da cena: {"tipo": "via"|"ponto"|"linha"|"rua"|None, "id", "t"}. So um clique novo (outro t) muda a
+    # escolha: o seletor do painel 03 tambem escolhe a avenida.
+    if not clique or clique.get("t") == st.session_state.get("_cena_t"):
+        return
+    st.session_state._cena_t = clique.get("t")
+    tipo, ident = clique.get("tipo"), clique.get("id")
+    if "tipo" not in clique and "k" in clique:  # formato antigo da cena: {"k", "t"}
+        tipo, ident = "via", clique.get("k")
+    via, foco = st.session_state.get("via_cidade"), st.session_state.get("foco_cidade")
+    if tipo == "via":
+        via, foco = ident or None, ({"tipo": "via", "id": ident} if ident else None)
+    elif tipo in FOCOS and ident not in (None, ""):
+        foco = {"tipo": tipo, "id": str(ident)}
+    else:
+        via, foco = None, None
+    if (via, foco) != (st.session_state.get("via_cidade"), st.session_state.get("foco_cidade")):
+        st.session_state.via_cidade, st.session_state.foco_cidade = via, foco
+        st.rerun()
+
+
+def _via_escolhida():
+    """Avenida escolhida no seletor: o card passa a mostrar ela."""
+    v = st.session_state.get("via_cidade")
+    st.session_state.foco_cidade = {"tipo": "via", "id": v} if v else None
+
+
+def _limpar_foco():
+    st.session_state.foco_cidade = None
+    st.session_state.via_cidade = None
+
+
+def _abrir_ficha(rid: str):
+    st.session_state.ficha = rid
+    st.session_state.pagina = "ficha"
+
+
+# ---------- card ao lado do mapa ----------
+def _numeros(itens) -> str:
+    """Numeros do card: (rotulo, valor, nota, cor)."""
+    return '<div class="gr">' + "".join(
+        f'<div style="--c:{c}">{r}<b>{v}</b>' + (f"<small>{n}</small>" if n else "") + "</div>"
+        for r, v, n, c in itens) + "</div>"
+
+
+def _todas_freq(f) -> dict:
+    """O mesmo recorte sem o filtro de frequencia."""
+    onde, params = filtro(f["de"], f["ate"], f["tipo_dia"], None, f["linhas"])
+    return {**f, "alta": None, "freq": "todas", "onde": onde, "params": params}
+
+
+def _freq_oposta(f) -> str:
+    """Como chamar a linha que nao tem medida no filtro de frequencia escolhido."""
+    return "baixa frequência" if f["alta"] else "alta frequência"
+
+
+def _lista_linhas(r: pd.DataFrame, n: int, total: int, f=None) -> str:
+    """As n linhas de maior espera extra; `total` = quantas passam ali, para dizer quantas ficaram sem medida.
+    Linha com `todas` verdadeiro foi medida com todas as frequencias (sem medida no filtro): leva *."""
+    medidas = r.dropna(subset=["excesso_min"])
+    if medidas.empty:
+        return '<div class="nota">Nenhuma delas tem intervalo medido no recorte dos filtros.</div>'
+    top = medidas.sort_values(["excesso_min", "route_id"], ascending=[False, True]).head(n)
+    emax = float(top["excesso_min"].max())
+    todas = top["todas"] if "todas" in top else pd.Series(False, index=top.index)
+    linhas = [[f'<div class="lin2"><b>{esc(rid)}{"*" if t else ""}</b><span class="nome">{esc(nome)}</span></div>',
+               barra(e, emax, f"+{br(e, 2)}")]
+              for rid, nome, e, t in zip(top["route_id"], top["nome"], top["excesso_min"], todas)]
+    fora = total - len(medidas)
+    nota = ""
+    if todas.any() and f is not None:
+        nota += (f'<div class="nota">* {_freq_oposta(f).capitalize()}: sem intervalo no filtro de frequência, '
+                 'número com todas as frequências.</div>')
+    if fora > 0:
+        nota += (f'<div class="nota">{fora} de {total} sem intervalo medido no recorte dos filtros '
+                 '(tipo de dia ou período).</div>')
+    return lista("minmax(0,1fr) 7.6rem", ["Linha", "Espera extra (min)"], linhas) + nota
+
+
+def _lista_faixas(t: pd.DataFrame, n: int | None = None) -> str:
+    """Faixas da pior para a melhor; a pior em vermelho."""
+    t = t.dropna(subset=["excesso_min"]).sort_values(["excesso_min", "ordem_faixa"], ascending=[False, True])
+    t = t.head(n) if n else t
+    topo = float(t["excesso_min"].max())
+    linhas = []
+    for i, (cod, e) in enumerate(zip(t["faixa_horaria"], t["excesso_min"])):
+        nome, horas = faixa_rotulo(cod)
+        linhas.append([f'<div class="nome"><b>{nome}</b><small>{horas}</small></div>',
+                       barra(e, topo, f"+{br(e, 2)}", VERMELHO if i == 0 else AMBAR)])
+    return lista("minmax(0,1fr) 7.6rem", ["Horário", "Espera extra (min)"], linhas)
+
+
+def _faixas_ou_nada(f, linhas: list, n: int | None, nota: str) -> str:
+    if not linhas:
+        return '<div class="nota">Nenhuma linha daqui tem intervalo medido no recorte dos filtros.</div>'
+    try:
+        return _lista_faixas(faixas_do_recorte(f, linhas), n) + f'<div class="nota">{nota}</div>'
+    except SemDado:
+        pass
+    if f["alta"] is not None:
+        try:
+            return (_lista_faixas(faixas_do_recorte(_todas_freq(f), linhas), n)
+                    + f'<div class="nota">{nota} Sem intervalo no filtro de frequência: horários com todas as '
+                    'frequências.</div>')
+        except SemDado:
+            pass
+    return '<div class="nota">Sem intervalo medido nesses horários no recorte dos filtros.</div>'
+
+
+def _linhas_rede(f, numeros: list) -> pd.DataFrame:
+    """As linhas da lista com as metricas do recorte (por_rota) e o nome. A linha sem medida no filtro de
+    frequencia entra com todas as frequencias e `todas` verdadeiro."""
+    r = por_rota(f)
+    r = r[r["route_id"].isin(numeros)].copy()
+    r["todas"] = False
+    faltam = set(numeros) - set(r["route_id"])
+    if faltam and f["alta"] is not None:
+        t = por_rota(_todas_freq(f))
+        t = t[t["route_id"].isin(faltam)].copy()
+        t["todas"] = True
+        r = pd.concat([r, t], ignore_index=True) if not t.empty else r
+    nomes = {l[0]: l[1] for l in geo_cena()["linhas"]}
+    r["nome"] = [n or nomes.get(rid, "") for rid, n in zip(r["route_id"], r["nome"])]
+    return r
+
+
+def card_vazio(f):
+    m = pontos_mapa(f)
+    t = recorte_total(f)
+    n_linhas = len(por_rota(f))
+    md('<div class="cc"><div class="tt">A rede no recorte</div>'
+       f'<div class="sub">{recorte_texto(f).lower()}</div>'
+       + _numeros([("Espera extra", f'+{br(t["excesso_min"], 2)} min', "por ida ao ponto", AMBAR),
+                   ("Colados", pct(t["colados_pct"]), "dos intervalos", VERMELHO),
+                   ("Pontos no mapa", br(len(m), 0), f"{HORAS_MIN_PARADA} h ou mais", TEXTO),
+                   ("Linhas medidas", br(n_linhas, 0), "com intervalo", TEXTO)])
+       + '<div class="dica">Clique num ponto, num ônibus ou no nome de uma rua para ver os detalhes aqui.</div>'
+       '<div class="sec">O que aparece</div><div class="passos">'
+       '<div class="p"><i>1</i><div><b>Ponto</b><span>Espera extra, linhas que passam nele e os horários que mais '
+       'atrasam.</span></div></div>'
+       '<div class="p"><i>2</i><div><b>Ônibus</b><span>A linha inteira: posição na rede, faixas e dias da semana.'
+       '</span></div></div>'
+       '<div class="p"><i>3</i><div><b>Rua</b><span>As linhas que andam nela e os piores pontos.</span></div></div>'
+       f'</div><div class="nota">Pontos: últimas 4 semanas, espera extra média de +{br(extra_de(m), 2)} min. '
+       'Linhas e horários seguem os filtros da página.</div></div>')
+
+
+def card_ponto(f, sid: str):
+    m = pontos_mapa(f)
+    x = m[m["stop_id"].astype(str) == str(sid)]
+    if x.empty:
+        md('<div class="cc"><div class="vazio">Este ponto não está no mapa com os filtros de agora</div></div>')
+        return
+    x = x.iloc[0]
+    regular = x["soma2_n"] / 2 / x["soma"] / 60
+    n_banco = int(x["linhas"]) if pd.notna(x["linhas"]) else 0
+    lp = linhas_perto(float(x["lat"]), float(x["lon"]), n_banco)
+    rl = _linhas_rede(f, lp)
+    n_db = n_banco or len(lp)
+    partes = [f'<div class="cc"><div class="tt">{esc(x["stop_name"])}</div>'
+              f'<div class="sub">{int(x["posicao"])}º de {br(len(m), 0)} pontos no peso da espera extra · '
+              f'{br(x["horas"], 0)} h de serviço</div>',
+              _numeros([("Espera extra", f'+{br(x["excesso_min"], 2)} min', f"a rede: +{br(extra_de(m), 2)}", AMBAR),
+                        ("Espera média", f'{br(regular + x["excesso_min"], 1)} min',
+                         f"{br(regular, 1)} com intervalos iguais", AZUL),
+                        ("Colados", pct(x["colados_pct"]), "dos intervalos", VERMELHO),
+                        ("Linhas", br(n_db, 0), "no ponto", TEXTO)])]
+    onde, params = filtro_paradas(None, f["alta"])
+    td = dados(sql_parada_tipo(onde), [*params, x["stop_id"]])
+    if not td.empty:
+        td["e"] = td["dev2"] / 2 / td["soma"].replace(0, np.nan) / 60
+        v = dict(zip(td["tipo_dia"], td["e"]))
+        itens = [(rot, v[cod]) for cod, rot in TIPOS.items() if cod in v and pd.notna(v[cod])]
+        if itens:
+            topo = max(e for _, e in itens)
+            partes.append('<div class="sec">Por tipo de dia</div>' + lista(
+                "minmax(0,1fr) 7.6rem", ["Tipo de dia", "Espera extra (min)"],
+                [[f'<div class="nome"><b>{rot}</b></div>', barra(e, topo, f"+{br(e, 2)}")] for rot, e in itens])
+                + '<div class="nota">Todos os tipos de dia, mesmo com o filtro de tipo.</div>')
+    partes.append('<div class="sec">Linhas que passam aqui</div>' + (
+        _lista_linhas(rl, 8, len(lp), f) + f'<div class="nota">{len(lp)} {"linha" if len(lp) == 1 else "linhas"} com traçado '
+                               'perto do ponto; as 8 de maior espera extra no recorte dos filtros.</div>' if lp else
+        f'<div class="nota">O banco conta {n_db} {"linha" if n_db == 1 else "linhas"} aqui, mas nenhum traçado do '
+        f'mapa passa a até {RAIO_MAX} m do ponto.</div>'))
+    partes.append('<div class="sec">Horários que mais atrasam</div>'
+                  + _faixas_ou_nada(f, list(rl["route_id"]), 3, "Horários das linhas deste ponto, no recorte dos "
+                                    "filtros: o banco não guarda o ponto hora a hora."))
+    partes.append('<div class="nota">Números do ponto: últimas 4 semanas, não seguem o período.</div></div>')
+    md("".join(partes))
+
+
+DIAS_LONGOS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+
+def _dias_linha(f, rid: str) -> dict[int, float]:
+    """Espera extra da linha por dia da semana (1 = seg) no recorte."""
+    s = somas(["route_id", "dia_semana"], f, linhas=False)
+    s = s[s["route_id"] == rid]
+    if s.empty:
+        return {}
+    d = agrega(s, ["dia_semana"]).dropna(subset=["excesso_min"])
+    return {int(k): float(e) for k, e in zip(d["dia_semana"], d["excesso_min"])}
+
+
+def _nota_dias(v: dict[int, float], f) -> str:
+    """Pior e melhor dia so com 2 dias medidos ou mais; com 1, diz qual e o unico."""
+    if len(v) >= 2:
+        pior, melhor = max(v, key=v.get), min(v, key=v.get)
+        txt = (f'Pior: <b>{DIAS_SEMANA[pior - 1]}</b>, +{br(v[pior], 2)} min · melhor: '
+               f'<b>{DIAS_SEMANA[melhor - 1]}</b>, +{br(v[melhor], 2)} min (espera extra por dia da semana).')
+    else:
+        (k, e), = v.items()
+        txt = f'Só <b>{DIAS_SEMANA[k - 1]}</b> tem intervalo medido no recorte: +{br(e, 2)} min.'
+    if len(v) < 7:
+        txt += (" Dia em branco: fora do filtro de tipo de dia ou sem intervalo medido." if f["tipo_dia"]
+                else " Dia em branco: sem intervalo medido no recorte.")
+    return txt
+
+
+def card_linha(f, rid: str):
+    r = por_rota(f)
+    nome = f["nomes"].get(rid) or {l[0]: l[1] for l in geo_cena()["linhas"]}.get(rid, "")
+    cab = f'<div class="cc"><div class="tt"><span class="cod">{esc(rid)}</span>{esc(nome)}</div>'
+    x = r[r["route_id"] == rid]
+    v = _dias_linha(f, rid)
+    aviso = ""
+    if len(v) < 2 and f["alta"] is not None:
+        # Sem medida no filtro de frequencia, ou so num dia: o card inteiro vai para todas as frequencias.
+        g = _todas_freq(f)
+        r2 = por_rota(g)
+        if (r2["route_id"] == rid).any():
+            quando = (f"só {DIAS_LONGOS[next(iter(v)) - 1]} teve trecho no filtro de frequência" if v
+                      else "sem intervalo no filtro de frequência")
+            aviso = f'<div class="dica">Linha de {_freq_oposta(f)}: {quando}. Números com todas as frequências.</div>'
+            f, r, v = g, r2, _dias_linha(g, rid)
+            x = r[r["route_id"] == rid]
+    if x.empty:
+        md(cab + '<div class="sub">Sem intervalo medido no recorte dos filtros (período ou tipo de dia).</div></div>')
+        return
+    x = x.iloc[0]
+    rede = total(rd(f))
+    md(cab + f'<div class="sub">{int(x["posicao"])}ª de {len(r)} linhas no peso da espera extra da rede</div>' + aviso
+       + _numeros([("Espera extra", f'+{br(x["excesso_min"], 2)} min', f'a rede: +{br(rede["excesso_min"], 2)}', AMBAR),
+                   ("Espera média", f'{br(x["media_min"], 1)} min', f'{br(x["regular_min"], 1)} com intervalos iguais',
+                    AZUL),
+                   ("Colados", pct(x["colados_pct"]), "dos intervalos", VERMELHO),
+                   ("Comboios", pct(x["comboio_pct"], 0), "dos colados: 3º ônibus em diante", TEXTO),
+                   ("Da rede", pct(x["parte"], 1), "da espera extra", AMBAR)]) + "</div>")
+    st.button("Abrir na Ficha da linha", on_click=_abrir_ficha, args=(rid,), icon=":material/description:",
+              key="cc_ficha", width="stretch")
+    partes = ['<div class="cc"><div class="sec">Horários que mais atrasam</div>'
+              + _faixas_ou_nada(f, [rid], None, "Da pior faixa para a melhor, no recorte dos filtros.")]
+    if v:
+        partes.append('<div class="sec">Dias que mais atrasam</div>'
+                      '<div class="calor" style="--gc:repeat(7, minmax(0, 1fr))">'
+                      + "".join(f'<div class="h">{n}</div>' for n in DIAS_SEMANA)
+                      + "".join(celula(v.get(k), dica=f"{DIAS_SEMANA[k - 1]}: +{br(v.get(k), 2)} min")
+                                for k in range(1, 8)) + "</div>"
+                      f'<div class="nota">{_nota_dias(v, f)}</div>')
+    try:
+        p = dados(SQL_ML_LINHAS)
+        p = p[p["route_id"] == rid][["alertas", "acertos"]].sum()
+        if p["alertas"]:
+            partes.append('<div class="sec">Previsão de colados</div>'
+                          f'<div class="sub">No teste do modelo (fase 5), {br(p["alertas"], 0)} alertas nesta linha; '
+                          f'{pct(p["acertos"] / p["alertas"], 0)} chegaram colados de fato.</div>')
+    except SemDado:
+        pass
+    md("".join(partes) + "</div>")
+
+
+def card_rua(f, rotulo: str | None, via: str | None = None):
+    titulo = dict(VIAS).get(via, via) if via else rotulo
+    rua = rua_da_via(via) if via else rotulo
+    lin = linhas_rua(rua) if rua else []
+    rl = _linhas_rede(f, lin)
+    p = paradas(f)
+    pts = p[na_via(p, via)] if via else p[casa_rua(p["stop_name"], rotulo)]
+    pts = pts[pts["soma"] > 0]
+    sub = f"{len(lin)} linha{'s passam' if len(lin) != 1 else ' passa'} nela"
+    if not pts.empty:
+        sub += f" · {len(pts)} ponto{'s' if len(pts) != 1 else ''} com o nome dela"
+    partes = [f'<div class="cc"><div class="tt">{esc(titulo)}</div><div class="sub">{sub}</div>']
+    if not pts.empty:
+        partes.append(_numeros([
+            ("Espera extra", f"+{br(extra_de(pts), 2)} min", f"média dos pontos · a rede: +{br(extra_de(p), 2)}", AMBAR),
+            ("Colados", pct(pts["colados"].sum() / pts["n"].sum()), "nos pontos dela", VERMELHO),
+            ("Horas", br(pts["soma"].sum() / 3600, 0), "de serviço nos pontos", TEXTO),
+            ("Linhas", br(len(lin), 0), "andam nela", TEXTO)]))
+    partes.append('<div class="sec">Linhas que passam nela</div>'
+                  + (_lista_linhas(rl, 10, len(lin), f) if lin else '<div class="nota">Nenhuma linha anda nela por 250 m ou mais.</div>')
+                  + (f'<div class="nota">{len(lin)} linhas andam ao longo dela no traçado; as 10 de maior espera '
+                     'extra no recorte.</div>' if len(lin) > 10 else ""))
+    if not pts.empty:
+        try:
+            m = pontos_mapa(f)
+            mm = m[m["stop_id"].isin(pts["stop_id"])].head(3)
+        except SemDado:
+            mm = pd.DataFrame()
+        if not mm.empty:
+            emax = float(mm["excesso_min"].max())
+            partes.append('<div class="sec">Piores pontos dela</div>' + lista(
+                "1.9rem minmax(0,1fr) 7.6rem", ["#", "Ponto", "Espera extra (min)"],
+                [[f'<span class="k">{po}</span>', f'<div class="nome"><b>{esc(n)}</b><small>{br(h, 0)} h · colados '
+                  f'{pct(c)}</small></div>', barra(e, emax, f"+{br(e, 2)}")]
+                 for po, n, h, e, c in zip(mm["posicao"], mm["stop_name"], mm["horas"], mm["excesso_min"],
+                                           mm["colados_pct"])])
+                + '<div class="nota">Ordem pelo volume (espera extra × horas) · o número é o do mapa.</div>')
+    else:
+        partes.append('<div class="nota">Nenhum ponto do banco tem o nome desta rua: aqui só as linhas.</div>')
+    partes.append('<div class="sec">Horários que mais atrasam</div>'
+                  + _faixas_ou_nada(f, list(rl["route_id"]), 3, "Horários das linhas desta rua, no recorte dos filtros."))
+    partes.append('<div class="nota">Pontos: últimas 4 semanas, não seguem o período. Linhas: as que andam na rua no '
+                  'traçado da BHTrans.</div></div>')
+    md("".join(partes))
+
+
+def cabeca_card(fo: dict | None) -> tuple[str, str, str]:
+    """(cor, olho, titulo) do card pelo que foi escolhido."""
+    if not fo:
+        return AMBAR, "DETALHES", "Clique no mapa"
+    tipo, ident = fo["tipo"], str(fo["id"])
+    return {"ponto": (AMBAR, "PONTO", "O ponto escolhido"), "linha": (AMBAR, "LINHA", f"Linha {esc(ident)}"),
+            "rua": (AZUL, "RUA", esc(ident)), "via": (AZUL, "AVENIDA", esc(dict(VIAS).get(ident, ident)))}[tipo]
+
+
+def q_card(f):
+    fo = foco_atual()
+    with st.container(height=660, border=False, key="cc_corpo"):
+        if fo is None:
+            card_vazio(f)
+            return
+        if fo["tipo"] == "ponto":
+            card_ponto(f, str(fo["id"]))
+        elif fo["tipo"] == "linha":
+            card_linha(f, str(fo["id"]))
+        elif fo["tipo"] == "rua":
+            card_rua(f, str(fo["id"]))
+        else:
+            card_rua(f, None, str(fo["id"]))
+        st.button("Limpar a escolha", on_click=_limpar_foco, key="cc_limpar", icon=":material/close:")
+
+
+def q_cnumeros(f):
+    t = recorte_total(f)
+    ee, er = t["excesso_min"], t["regular_min"]
+    txt, cor = variacao(f, ee)
+    md(azulejos([("Espera extra por ida ao ponto", f"+{br(ee, 2)} min", txt, AMBAR),
+                 ("Espera média no ponto", f"{br(ee + er, 1)} min", f"{br(er, 1)} com intervalos iguais", AZUL),
+                 ("Intervalos colados", pct(t["colados_pct"]), "menos de 1/4 do intervalo médio", VERMELHO),
+                 ("Corte sem colagem", pct(t["reducao_pct"], 0), "da espera extra sumiria", VERDE)], cols=4)
+       + f'<div class="rod">{recorte_texto(f)}</div>')
+
+
+def q_cvias(f):
+    p = paradas(f)
+    vias = vias_do_recorte(p)
+    if not vias:
+        raise SemDado
+    chaves = [v[0] for v in vias]
+    if st.session_state.get("via_cidade") not in chaves:
+        st.session_state.via_cidade = None
+    st.selectbox("Destacar no mapa", [None] + chaves, key="via_cidade", on_change=_via_escolhida,
+                 format_func=lambda k: dict(VIAS).get(k, "Rede inteira"))
+    md(lista_vias(vias, extra_de(p)))
+
+
+def q_cpiores(f):
+    m = pontos_mapa(f)
+    k = st.session_state.get("via_cidade")
+    rot = dict(VIAS).get(k)
+    if rot:
+        m = m[na_via(m, k)]
+    m = m.head(10)
+    if m.empty:
+        raise SemDado
+    emax = float(m["excesso_min"].max())
+    linhas = [[f'<span class="k">{p}</span>',
+               f'<div class="nome"><b>{esc(n)}</b><small>{int(l) if l == l else "?"} linhas · {br(h, 0)} h</small></div>',
+               barra(e, emax, f"+{br(e, 2)}"), f'<span class="num" style="color:{VERMELHO}">{pct(c)}</span>']
+              for p, n, l, h, e, c in zip(m["posicao"], m["stop_name"], m["linhas"], m["horas"], m["excesso_min"],
+                                          m["colados_pct"])]
+    md((f'<div class="rod" style="margin:0 0 .5rem">Só os pontos da <b style="color:{TEXTO}">{esc(rot)}</b>, '
+        'escolhida no mapa</div>' if rot else "")
+       + lista("1.9rem minmax(0,1fr) 8.4rem 3.6rem", ["#", "Ponto", "Espera extra", "Colados"], linhas,
+               "1.9rem minmax(0,1fr) 8.4rem", ocultar=(3,)))
+
+
+def pg_cidade(f):
+    painel("c_num", AMBAR, lambda: q_cnumeros(f))
+    st.write("")
+    # No celular as colunas empilham: o card vem depois do mapa.
+    a, b = st.columns([2.2, 1], gap="medium")
+    with a:
+        painel("c_cena", AMBAR, lambda: q_cena(f), "01", "A CIDADE", "Onde BH espera mais pelo ônibus",
+               "Cada luz no chão é um ponto: mais quente, mais espera extra · aproxime para ler as ruas · clique num "
+               "ponto, ônibus ou rua · pontos: últimas 4 semanas, não seguem o período nem a linha")
+    with b:
+        cor, olho, titulo = cabeca_card(foco_atual())
+        painel("c_card", cor, lambda: q_card(f), "02", olho, titulo,
+               "Pontos: últimas 4 semanas · linhas e horários: filtros da página")
+    st.write("")
+    a, b = st.columns(2, gap="medium")
+    with a:
+        painel("c_vias", AZUL, lambda: q_cvias(f), "03", "AVENIDAS", "Onde a via pesa",
+               "Média dos pontos da avenida · escolha aqui ou clique na etiqueta dentro do mapa")
+    with b:
+        painel("c_piores", AMBAR, lambda: q_cpiores(f), "04", "PIORES PONTOS", "Onde mais se espera a mais",
+               "Ordem pelo volume (espera extra × horas) · o número é o do mapa")
 
 
 # ---------------------------------------------------------------------------
 # Registro: chave -> (rotulo do menu, icone, olho, titulo (palavra em destaque entre * *), funcao)
 # ---------------------------------------------------------------------------
 PAGINAS = {
+    "cidade": ("Cidade", ":material/location_city:", "BELO HORIZONTE EM 3D", "A *cidade*", pg_cidade),
     "visao": ("Visão geral", ":material/speed:", "A ESPERA NO PONTO", "Visão *geral*", pg_visao),
     "onde": ("Onde e quando", ":material/grid_view:", "LINHA, FAIXA E DIA", "Onde e *quando*", pg_onde),
     "linhas": ("Linhas", ":material/sort:", "QUEM CONCENTRA A ESPERA", "Linhas", pg_linhas),
-    "pontos": ("Pontos", ":material/location_on:", "ÚLTIMOS 28 DIAS", "Pontos", pg_pontos),
+    "pontos": ("Pontos", ":material/location_on:", "ÚLTIMAS 4 SEMANAS", "Pontos", pg_pontos),
     "colados": ("Colados", ":material/directions_bus:", "DOIS DA MESMA LINHA QUASE JUNTOS", "Ônibus *colados*",
                 pg_colados),
     "previsao": ("Previsão", ":material/visibility:", "O MODELO DA FASE 5", "Prever os *colados*", pg_previsao),

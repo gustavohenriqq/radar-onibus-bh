@@ -1,0 +1,21 @@
+{
+    "visual": {
+        "name": "radarCidade",
+        "displayName": "Cidade em 3D",
+        "guid": "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254",
+        "visualClassName": "Visual",
+        "version": "1.0.0.0",
+        "description": "Belo Horizonte em 3D: cada torre e um ponto de onibus, a avenida escolhida filtra a pagina.",
+        "supportUrl": "https://github.com/gustavohenriqq/radar-onibus-bh",
+        "gitHubUrl": "https://github.com/gustavohenriqq/radar-onibus-bh"
+    },
+    "apiVersion": "5.11.1",
+    "author": { "name": "radar-onibus-bh", "email": "radar@example.com" },
+    "assets": { "icon": "assets/icon.png" },
+    "externalJS": null,
+    "style": "style/visual.less",
+    "capabilities": "capabilities.json",
+    "dependencies": null,
+    "stringResources": [],
+    "version": "1.0.0.0"
+}

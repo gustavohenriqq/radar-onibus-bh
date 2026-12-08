@@ -35,6 +35,8 @@ ESCALA_PX = 2  # fundo em 3840 x 2160: nitido quando o Power BI amplia
 FONTES = '<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700..900&display=block" rel="stylesheet">'
 
 ICONES = {
+    "cidade": '<path d="M2.5 22.5h21"/><path d="M4.5 22.5v-11h5.5v11"/><path d="M10 22.5v-18h7v18"/>'
+              '<path d="M17 22.5v-8.5h4.5v8.5"/><path d="M12.6 8.5h1.8M12.6 12.5h1.8M12.6 16.5h1.8"/>',
     "visao": '<path d="M5 17a8 8 0 1 1 16 0"/><path d="M13 17l4.5-5"/><circle cx="13" cy="17" r="1.6" fill="currentColor"/>',
     "onde": ''.join(f'<rect x="{4 + 6.5 * (i % 3)}" y="{4 + 6.5 * (i // 3)}" width="5" height="5" rx="1.2" '
                     f'fill="currentColor" opacity="{o}" stroke="none"/>'

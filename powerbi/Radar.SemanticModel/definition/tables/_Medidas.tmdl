@@ -245,10 +245,12 @@ table _Medidas
 	/// Variacao da espera extra contra o periodo anterior, em texto.
 	measure 'Texto da variação' =
 			VAR d = [Δ espera extra]
+			VAR n = [Dias no período]
+			VAR antes = SWITCH ( TRUE (), n = 7, "a semana anterior",
+			    MOD ( n, 7 ) = 0, "as " & QUOTIENT ( n, 7 ) & " semanas anteriores", "os " & n & " dias anteriores" )
 			RETURN
 			    IF ( ISBLANK ( d ), "Sem período anterior completo para comparar",
-			        IF ( d > 0, "▲ +", "▼ −" ) & FORMAT ( ABS ( d ), "0.00" ) & " min contra os "
-			            & [Dias no período] & " dias anteriores" )
+			        IF ( d > 0, "▲ +", "▼ −" ) & FORMAT ( ABS ( d ), "0.00" ) & " min contra " & antes )
 		displayFolder: Comparação
 		lineageTag: 8c0ea6cb-9224-5c61-8678-ffccb398e4d0
 
@@ -582,7 +584,7 @@ table _Medidas
 		displayFolder: Pontos
 		lineageTag: 7cebaae4-b7e1-53a4-9eb5-f8cb933a371d
 
-	/// Janela de 28 dias dos pontos.
+	/// Janela de 4 semanas dos pontos.
 	measure 'Janela dos pontos' = "DE " & FORMAT ( MIN ( fato_paradas[janela_ini] ), "dd/mm" ) & " A " & FORMAT ( MAX ( fato_paradas[janela_fim] ), "dd/mm" )
 		displayFolder: Pontos
 		lineageTag: a3279218-3944-51e4-9ef9-816374c3d529
@@ -617,6 +619,74 @@ table _Medidas
 		isHidden
 		displayFolder: Cores
 		lineageTag: 326d54c6-55a1-5726-93f7-0f77abdb9ec3
+
+	/// Nome do ponto (so dos pontos do mapa, com 25 horas ou mais).
+	measure 'Ponto · nome' = IF ( NOT ISBLANK ( [Ponto · mapa espera] ), MAX ( fato_paradas[stop_name] ) )
+		displayFolder: Cidade
+		lineageTag: 87e8a93c-b090-576a-b48d-5cf96932b55a
+
+	/// Nome de todo ponto com servico no recorte: o visual acha por ele os pontos da rua ou da avenida clicada (a rua conta tambem os pontos fora do mapa).
+	measure 'Cidade · nome do ponto' = IF ( [Ponto · horas] > 0, MAX ( fato_paradas[stop_name] ) )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: 9bdf276d-bb8e-58b4-8581-e4894f723720
+
+	/// Chaves das avenidas a que o ponto pertence (o nome do ponto contem a chave), unidas por |. So as avenidas com 5000 horas ou mais nos pontos, o mesmo corte do painel de corredores.
+	measure 'Cidade · vias' =
+			VAR nome = [Ponto · nome]
+			VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {
+			        { "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich" },
+			        { "Cristiano Machado", "Av. Cristiano Machado" },
+			        { "Raja Gabaglia", "Av. Raja Gabaglia" },
+			        { "Ursula Paulino", "R. Úrsula Paulino" },
+			        { "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo" },
+			        { "Amazonas", "Av. Amazonas" },
+			        { "Dom Pedro II", "Av. Dom Pedro II" },
+			        { "Afonso Pena", "Av. Afonso Pena" },
+			        { "Carlos Luz", "Av. Pres. Carlos Luz" },
+			        { "Antonio Carlos", "Av. Pres. Antônio Carlos" },
+			        { "Contorno", "Av. do Contorno" } } )
+			VAR minhas = FILTER ( vias, CONTAINSSTRING ( nome, [k] ) )
+			VAR validas = FILTER ( minhas, VAR _via = [k] RETURN CALCULATE ( [Ponto · horas], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ) >= 5000 )
+			RETURN
+			    IF ( NOT ISBLANK ( nome ), CONCATENATEX ( validas, [k], "|", [k], ASC ) )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: 3dbc37cb-5c36-5eab-87e0-fd52761b59c9
+
+	/// Texto para o visual da cidade, em tres partes separadas por ~. Rede: pontos do mapa; espera extra; janela. Avenidas, da maior espera extra para a menor: chave; rotulo; espera extra; colados; horas, separadas por |. Escala de cor: limite; cor. Ignora o filtro de ponto e so sai na linha do menor stop_id.
+	measure 'Cidade · resumo' =
+			VAR eu = SELECTEDVALUE ( fato_paradas[stop_id] )
+			VAR primeiro = CALCULATE ( MIN ( fato_paradas[stop_id] ), REMOVEFILTERS ( fato_paradas[stop_id] ) )
+			RETURN
+			    IF ( NOT ISBLANK ( eu ) && eu = primeiro,
+			        VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {
+			                { "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich" },
+			                { "Cristiano Machado", "Av. Cristiano Machado" },
+			                { "Raja Gabaglia", "Av. Raja Gabaglia" },
+			                { "Ursula Paulino", "R. Úrsula Paulino" },
+			                { "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo" },
+			                { "Amazonas", "Av. Amazonas" },
+			                { "Dom Pedro II", "Av. Dom Pedro II" },
+			                { "Afonso Pena", "Av. Afonso Pena" },
+			                { "Carlos Luz", "Av. Pres. Carlos Luz" },
+			                { "Antonio Carlos", "Av. Pres. Antônio Carlos" },
+			                { "Contorno", "Av. do Contorno" } } )
+			        VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", VAR _via = [k] RETURN CALCULATE ( [Ponto · espera extra], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ),
+			                "@c", VAR _via = [k] RETURN CALCULATE ( [Ponto · colados], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ),
+			                "@h", VAR _via = [k] RETURN CALCULATE ( [Ponto · horas], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ), REMOVEFILTERS ( fato_paradas[stop_id] ) ) ), [@h] >= 5000 )
+			        VAR rede = CALCULATE (
+			            FORMAT ( [Pontos no mapa], "0" ) & ";" & FORMAT ( [Ponto · espera extra rede], "0.000", "en-US" )
+			                & ";" & SUBSTITUTE ( LOWER ( [Janela dos pontos] ), "de ", "" ),
+			            REMOVEFILTERS ( fato_paradas[stop_id] ) )
+			        VAR avenidas = CONCATENATEX ( t,
+			            [k] & ";" & [rot] & ";" & FORMAT ( [@e], "0.000", "en-US" ) & ";" & FORMAT ( [@c], "0.0000", "en-US" )
+			                & ";" & FORMAT ( [@h], "0.0", "en-US" ),
+			            "|", [@e], DESC, [rot], ASC )
+			        RETURN rede & "~" & avenidas & "~" & "0.5;#18203A|1.0;#1F2B47|1.5;#2E3550|2.0;#4A3F4F|2.5;#6E4A45|3.0;#94563A|3.5;#B9652F|4.5;#DE7A2C|6.0;#F59A33|;#FFC15A" )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: a721924b-f1a5-5b1a-925a-d44a35bda021
 
 	/// Intervalos medidos na classe.
 	measure 'Intervalos na classe' = SUM ( fato_hist[headways] )
@@ -828,6 +898,47 @@ table _Medidas
 		formatString: 0.00
 		displayFolder: Onde agir
 		lineageTag: 3f0cedb7-2cbb-58c6-910b-1cc3d57a3e0c
+
+	/// Espera extra, espera media, colados e corte do recorte.
+	measure 'HTML cidade números' =
+			IF ( ISBLANK ( [Intervalos] ), "<div style='width:100%;height:100%;box-sizing:border-box;border-radius:24px;border:1px solid color-mix(in srgb, #FFB347 16%, rgba(148,163,255,.10));background:linear-gradient(180deg, color-mix(in srgb, #FFB347 8%, #111729), #111729 110px);box-shadow:inset 0 1px 0 color-mix(in srgb, #FFB347 30%, transparent)'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1752 150' width='100%' height='100%'><text x='876' y='75' font-size='20' font-weight='400' fill='#C9D0E4' text-anchor='middle' font-family='Segoe UI, sans-serif'>Sem dado no recorte escolhido</text></svg></div>",
+			    "<div style='width:100%;height:100%;overflow:hidden;box-sizing:border-box;border-radius:24px;border:1px solid color-mix(in srgb, #FFB347 16%, rgba(148,163,255,.10));background:linear-gradient(180deg, color-mix(in srgb, #FFB347 8%, #111729), #111729 110px);box-shadow:inset 0 1px 0 color-mix(in srgb, #FFB347 30%, transparent)'><svg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 1768 166' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & "<text x='34' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>ESPERA EXTRA POR IDA AO PONTO</text><text x='32' y='100' font-size='56' font-weight='700' fill='#FFB347'>"
+			    & ( "+"
+			    & ( FORMAT ( [Espera extra], "0.00" ) )
+			    & "<tspan font-size='26' dx='8'>min</tspan>" )
+			    & "</text><text x='34' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "<tspan fill='"
+			    & ( [Cor da variação] )
+			    & "'>"
+			    & ( [Texto da variação] )
+			    & "</tspan>" )
+			    & "</text><line x1='438' x2='438' y1='18' y2='138' stroke='#2A3456'/><text x='472' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>ESPERA MÉDIA NO PONTO</text><text x='470' y='100' font-size='56' font-weight='700' fill='#6AA8FF'>"
+			    & ( ( FORMAT ( [Espera média], "0.0" ) )
+			    & "<tspan font-size='26' dx='8'>min</tspan>" )
+			    & "</text><text x='472' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( ( FORMAT ( [Espera regular], "0.0" ) )
+			    & " min com intervalos iguais" )
+			    & "</text><line x1='876' x2='876' y1='18' y2='138' stroke='#2A3456'/><text x='910' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>INTERVALOS COLADOS</text><text x='908' y='100' font-size='56' font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( [Colados], "0.0%" ) )
+			    & "</text><text x='910' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>menos de 1/4 do intervalo médio</text><line x1='1314' x2='1314' y1='18' y2='138' stroke='#2A3456'/><text x='1348' y='40' font-size='15' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>CORTE SEM COLAGEM</text><text x='1346' y='100' font-size='56' font-weight='700' fill='#42D392'>"
+			    & ( FORMAT ( [Corte sem colagem], "0%" ) )
+			    & "</text><text x='1348' y='130' font-size='17' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>da espera extra sumiria</text>"
+			    & "</svg></div>" )
+		displayFolder: HTML
+		lineageTag: 4ccfe711-76d4-5c4e-a6d1-e447ca0e8525
+
+	/// Card da cena: a rede, ou o ponto, a linha, a rua ou a avenida clicada (filtro de foco_cena).
+	measure 'HTML cidade card' =
+			VAR tipo = [Cidade card · tipo]
+			VAR corpo = SWITCH ( tipo, "ponto", [Cidade card · ponto], "linha", [Cidade card · linha],
+			    "rua", [Cidade card · rua], "via", [Cidade card · rua], [Cidade card · rede] )
+			RETURN
+			    "<div style='width:100%;height:100%;overflow:hidden;background:#111729'><svg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 520 646' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & corpo
+			    & "</svg></div>"
+		displayFolder: HTML
+		lineageTag: e61af73a-d3c4-5cc3-85b7-e30f05908aa4
 
 	/// Capa da visao geral: espera extra, frase, variacao e ilustracao.
 	measure 'HTML capa' =
@@ -2474,6 +2585,558 @@ table _Medidas
 			    & "</svg></div>" )
 		displayFolder: HTML
 		lineageTag: 2636d0cc-885a-5615-9713-d7d183254bd7
+
+	/// O que o filtro da cena escolheu: rede, ponto, linha, rua ou via.
+	measure 'Cidade card · tipo' =
+			VAR k = VALUES ( foco_cena[chave] )
+			RETURN
+			    IF ( NOT ISFILTERED ( foco_cena[chave] ), "rede",
+			    SWITCH ( TRUE (),
+			        NOT ISEMPTY ( FILTER ( k, LEFT ( foco_cena[chave], 2 ) = "V|" ) ), "via",
+			        NOT ISEMPTY ( FILTER ( k, LEFT ( foco_cena[chave], 2 ) = "P|" ) ), "ponto",
+			        NOT ISEMPTY ( FILTER ( k, LEFT ( foco_cena[chave], 2 ) = "R|" ) ), "rua",
+			        NOT ISEMPTY ( FILTER ( k, LEFT ( foco_cena[chave], 2 ) = "L|" ) ), "linha",
+			        "rede" ) )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: df4e5451-1bb8-5a99-a03e-e57263f0afca
+
+	/// O id do que foi escolhido (ponto, linha, rotulo da rua ou chave da avenida).
+	measure 'Cidade card · id' =
+			VAR pre = SWITCH ( [Cidade card · tipo], "via", "V|", "ponto", "P|", "rua", "R|", "linha", "L|" )
+			RETURN
+			    IF ( NOT ISBLANK ( pre ),
+			        MINX ( FILTER ( VALUES ( foco_cena[chave] ), LEFT ( foco_cena[chave], 2 ) = pre ), MID ( foco_cena[chave], 3, 500 ) ) )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: bd700822-c9f9-5a00-af5d-f1d9cc91b836
+
+	/// Corpo do card sem clique: a rede, as avenidas e os piores pontos.
+	measure 'Cidade card · rede' =
+			VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {
+			        { "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich" },
+			        { "Cristiano Machado", "Av. Cristiano Machado" },
+			        { "Raja Gabaglia", "Av. Raja Gabaglia" },
+			        { "Ursula Paulino", "R. Úrsula Paulino" },
+			        { "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo" },
+			        { "Amazonas", "Av. Amazonas" },
+			        { "Dom Pedro II", "Av. Dom Pedro II" },
+			        { "Afonso Pena", "Av. Afonso Pena" },
+			        { "Carlos Luz", "Av. Pres. Carlos Luz" },
+			        { "Antonio Carlos", "Av. Pres. Antônio Carlos" },
+			        { "Contorno", "Av. do Contorno" } } )
+			VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", VAR _via = [k] RETURN CALCULATE ( [Ponto · espera extra], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ) ),
+			        "@c", VAR _via = [k] RETURN CALCULATE ( [Ponto · colados], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ) ),
+			        "@h", VAR _via = [k] RETURN CALCULATE ( [Ponto · horas], FILTER ( ALL ( fato_paradas[stop_name] ), CONTAINSSTRING ( fato_paradas[stop_name], _via ) ) ) ), [@h] >= 5000 )
+			VAR tvn = TOPN ( 5, t, [@e], DESC, [k], ASC )
+			VAR tv = ADDCOLUMNS ( tvn, "@k", VAR _v = [@e] VAR _c = [k] RETURN COUNTROWS ( FILTER ( tvn, [@e] > _v || ( [@e] = _v && [k] < _c ) ) ) + 1 )
+			VAR prede = [Ponto · espera extra rede]
+			VAR topo = MAX ( MAXX ( tv, [@e] ), prede ) * 1.1
+			VAR todos = FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],
+			    "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) )
+			VAR pn = TOPN ( 5, todos, [@v], DESC, fato_paradas[stop_id], ASC )
+			VAR pt = ADDCOLUMNS ( pn, "@k", VAR _v = [@v] VAR _c = fato_paradas[stop_id] RETURN COUNTROWS ( FILTER ( pn, [@v] > _v || ( [@v] = _v && fato_paradas[stop_id] < _c ) ) ) + 1,
+			    "@pos", VAR _v = [@v] VAR _c = fato_paradas[stop_id] RETURN COUNTROWS ( FILTER ( todos, [@v] > _v || ( [@v] = _v && fato_paradas[stop_id] < _c ) ) ) + 1,
+			    "@nome", CALCULATE ( MAX ( fato_paradas[stop_name] ) ), "@c", [Ponto · colados] )
+			VAR emaxp = MAXX ( pt, [@e] )
+			RETURN
+			    "<text x='0' y='14' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.6'>SEM CLIQUE</text><text x='0' y='44' font-size='24' font-weight='700' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>A rede no recorte</text><text x='0' y='68' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( LOWER ( [Recorte] ) )
+			    & "</text><text x='0' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA EXTRA</text><text x='-1' y='136' font-size='30' font-weight='700' fill='#FFB347'>"
+			    & ( "+"
+			    & ( FORMAT ( [Espera extra], "0.00" ) )
+			    & "<tspan font-size='16' dx='5'>min</tspan>" )
+			    & "</text><text x='0' y='154' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>por ida ao ponto</text><line x1='252' x2='252' y1='92' y2='150' stroke='#2A3456'/><text x='268' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>COLADOS</text><text x='267' y='136' font-size='30' font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( [Colados], "0.0%" ) )
+			    & "</text><text x='268' y='154' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>dos intervalos</text><text x='0' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>PONTOS NO MAPA</text><text x='-1' y='206' font-size='30' font-weight='700' fill='#F4F6FB'>"
+			    & ( FORMAT ( [Pontos no mapa], "#,0" ) )
+			    & "</text><text x='0' y='224' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>25 h ou mais de serviço</text><line x1='252' x2='252' y1='162' y2='220' stroke='#2A3456'/><text x='268' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>LINHAS MEDIDAS</text><text x='267' y='206' font-size='30' font-weight='700' fill='#F4F6FB'>"
+			    & ( FORMAT ( [Linhas na rede], "0" ) )
+			    & "</text><text x='268' y='224' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>com intervalo no recorte</text><text x='0' y='250' font-size='15' font-weight='600' fill='#FFB347' text-anchor='start' font-family='Segoe UI, sans-serif'>Clique num ponto, num ônibus ou no nome de uma rua</text><text x='0' y='270' font-size='15' font-weight='600' fill='#FFB347' text-anchor='start' font-family='Segoe UI, sans-serif'>para ver os detalhes aqui.</text><text x='0' y='300' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>AVENIDAS</text><text x='504' y='300' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>média dos pontos · tracejado: a rede</text><line x1='0' x2='504' y1='307' y2='307' stroke='#2A3456'/>"
+			    & ( IF ( ISEMPTY ( tv ), "<text x='0' y='330' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhuma avenida com horas suficientes nos pontos.</text>", ( CONCATENATEX ( tv, VAR y = 308 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( [rot], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</text><rect x='250' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], topo ) * 160, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 256 + DIVIDE ( [@e], topo ) * 160, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) )
+			    & "<line x1='"
+			    & ( FORMAT ( 250 + DIVIDE ( prede, topo ) * 160, "0.0", "en-US" ) )
+			    & "' x2='"
+			    & ( FORMAT ( 250 + DIVIDE ( prede, topo ) * 160, "0.0", "en-US" ) )
+			    & "' y1='310' y2='418' stroke='#F4F6FB' stroke-opacity='.7' stroke-width='1.5' stroke-dasharray='4 4'/>" ) )
+			    & "<text x='0' y='444' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>PIORES PONTOS</text><text x='504' y='444' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>o número é o do mapa · colados à direita</text><line x1='0' x2='504' y1='451' y2='451' stroke='#2A3456'/>"
+			    & ( IF ( ISEMPTY ( pt ), "<text x='0' y='474' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhum ponto no mapa com os filtros de agora.</text>", ( CONCATENATEX ( pt, VAR y = 452 + ( [@k] - 1 ) * 22 RETURN ( "<rect x='0' y='"
+			    & ( FORMAT ( y + 2.0, "0.0", "en-US" ) )
+			    & "' width='32' height='18' rx='9' fill='#F4F6FB'/><text x='16' y='"
+			    & ( FORMAT ( y + 15.5, "0.0", "en-US" ) )
+			    & "' font-size='12' font-weight='700' fill='#0A0E1C' text-anchor='middle' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & ( FORMAT ( [@pos], "0" ) )
+			    & "</text>" )
+			    & ( "<text x='40' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( [@nome] ) > 30, LEFT ( [@nome], 29 ) & "…", [@nome] ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) ) )
+			    & "</text><rect x='300' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxp ) * 70, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 306 + DIVIDE ( [@e], emaxp ) * 70, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text><text x='504' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='14' fill='#FF6B6B' text-anchor='end'>"
+			    & ( FORMAT ( [@c], "0.0%" ) )
+			    & "</text>" ), "", [@k], ASC ) ) ) )
+			    & "<text x='0' y='604' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "Pontos: últimas 4 semanas, espera extra média de +" & FORMAT ( prede, "0.00" ) & " min." )
+			    & "</text><text x='0' y='620' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Linhas e horários seguem os filtros da página.</text>"
+		isHidden
+		displayFolder: Cidade
+		lineageTag: e6406e98-e9a4-547e-8ca1-e7f0eb89a1dd
+
+	/// Corpo do card do ponto clicado.
+	measure 'Cidade card · ponto' =
+			VAR sid = [Cidade card · id]
+			VAR todos = FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],
+			    "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) )
+			VAR e = CALCULATE ( [Ponto · mapa espera], fato_paradas[stop_id] = sid )
+			VAR v = CALCULATE ( [Ponto · volume], fato_paradas[stop_id] = sid )
+			VAR pos = COUNTROWS ( FILTER ( todos, [@v] > v || ( [@v] = v && fato_paradas[stop_id] < sid ) ) ) + 1
+			VAR nome = CALCULATE ( MAX ( fato_paradas[stop_name] ), fato_paradas[stop_id] = sid )
+			VAR hr = CALCULATE ( [Ponto · horas], fato_paradas[stop_id] = sid )
+			VAR rg = CALCULATE ( [Ponto · espera regular], fato_paradas[stop_id] = sid )
+			VAR cl = CALCULATE ( [Ponto · colados], fato_paradas[stop_id] = sid )
+			VAR nb = CALCULATE ( [Ponto · linhas], fato_paradas[stop_id] = sid )
+			VAR lk = SELECTCOLUMNS ( FILTER ( VALUES ( foco_cena[chave] ), LEFT ( foco_cena[chave], 2 ) = "L|" ), "r", MID ( foco_cena[chave], 3, 500 ) )
+			VAR nl = COUNTROWS ( lk )
+			VAR ndb = IF ( nb > 0, nb, nl )
+			VAR fv = VALUES ( dim_frequencia[frequencia] )
+			VAR fsel = COUNTROWS ( fv ) = 1
+			VAR oposta = IF ( fsel && MAXX ( fv, dim_frequencia[frequencia] ) = "alta", "baixa frequência", "alta frequência" )
+			VAR tt0 = CALCULATETABLE ( ADDCOLUMNS ( ALL ( dim_tipo_dia ), "@e", [Ponto · espera extra] ),
+			    REMOVEFILTERS ( dim_tipo_dia ), fato_paradas[stop_id] = sid )
+			VAR tt1 = FILTER ( tt0, NOT ISBLANK ( [@e] ) )
+			VAR tt = ADDCOLUMNS ( tt1, "@k", VAR o = dim_tipo_dia[ordem] RETURN COUNTROWS ( FILTER ( tt1, dim_tipo_dia[ordem] <= o ) ) )
+			VAR emaxt = MAXX ( tt, [@e] )
+			VAR tl0 = CALCULATETABLE (
+			    ADDCOLUMNS ( VALUES ( dim_linha[route_id] ), "@e1", [Espera extra],
+			        "@e2", IF ( fsel, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ),
+			        "@nome", CALCULATE ( MAX ( dim_linha[route_long_name] ) ) ),
+			    REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] ) )
+			VAR tl1 = FILTER ( ADDCOLUMNS ( tl0, "@e", IF ( ISBLANK ( [@e1] ), [@e2], [@e1] ),
+			    "@t", ISBLANK ( [@e1] ) && NOT ISBLANK ( [@e2] ) ), NOT ISBLANK ( [@e] ) )
+			VAR tln = TOPN ( 5, tl1, [@e], DESC, dim_linha[route_id], ASC )
+			VAR tl = ADDCOLUMNS ( tln, "@k", VAR _v = [@e] VAR _c = dim_linha[route_id] RETURN COUNTROWS ( FILTER ( tln, [@e] > _v || ( [@e] = _v && dim_linha[route_id] < _c ) ) ) + 1 )
+			VAR emaxl = MAXX ( tl, [@e] )
+			VAR medl = COUNTROWS ( tl1 )
+			VAR temt = NOT ISEMPTY ( FILTER ( tl, [@t] ) )
+			VAR tf0 = CALCULATETABLE (
+			    ADDCOLUMNS ( dim_faixa, "@e1", [Espera extra],
+			        "@e2", IF ( fsel, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ) ),
+			    REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] ) )
+			VAR f2 = fsel && ISEMPTY ( FILTER ( tf0, NOT ISBLANK ( [@e1] ) ) )
+			VAR tf1 = FILTER ( ADDCOLUMNS ( tf0, "@e", IF ( f2, [@e2], [@e1] ) ), NOT ISBLANK ( [@e] ) )
+			VAR tfn = TOPN ( 3, tf1, [@e], DESC, dim_faixa[ordem], ASC )
+			VAR tf = ADDCOLUMNS ( tfn, "@k", VAR _v = [@e] VAR _c = dim_faixa[ordem] RETURN COUNTROWS ( FILTER ( tfn, [@e] > _v || ( [@e] = _v && dim_faixa[ordem] < _c ) ) ) + 1 )
+			VAR emaxf = MAXX ( tf, [@e] )
+			RETURN
+			    IF ( ISBLANK ( e ),
+			        "<text x='0' y='14' font-size='13' font-weight='700' fill='#FFB347' text-anchor='start' letter-spacing='1.6'>PONTO</text><text x='0' y='44' font-size='24' font-weight='700' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>Ponto fora do mapa</text><text x='0' y='110' font-size='16' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Este ponto não está no mapa com os filtros de agora.</text>",
+			        "<text x='0' y='14' font-size='13' font-weight='700' fill='#FFB347' text-anchor='start' letter-spacing='1.6'>PONTO</text><text x='0' y='44' font-size='24' font-weight='700' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( nome ) > 38, LEFT ( nome, 37 ) & "…", nome ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</text><text x='0' y='68' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( FORMAT ( pos, "0" ) & "º de " & FORMAT ( COUNTROWS ( todos ), "#,0" ) & " pontos no peso da espera extra · " & FORMAT ( hr, "#,0" ) & " h de serviço" )
+			    & "</text><text x='0' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA EXTRA</text><text x='-1' y='136' font-size='30' font-weight='700' fill='#FFB347'>"
+			    & ( "+"
+			    & ( FORMAT ( e, "0.00" ) )
+			    & "<tspan font-size='16' dx='5'>min</tspan>" )
+			    & "</text><text x='0' y='154' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "a rede: +" & FORMAT ( [Ponto · espera extra rede], "0.00" ) )
+			    & "</text><line x1='252' x2='252' y1='92' y2='150' stroke='#2A3456'/><text x='268' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA MÉDIA</text><text x='267' y='136' font-size='30' font-weight='700' fill='#6AA8FF'>"
+			    & ( ""
+			    & ( FORMAT ( rg + e, "0.0" ) )
+			    & "<tspan font-size='16' dx='5'>min</tspan>" )
+			    & "</text><text x='268' y='154' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( FORMAT ( rg, "0.0" ) & " com intervalos iguais" )
+			    & "</text><text x='0' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>COLADOS</text><text x='-1' y='206' font-size='30' font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( cl, "0.0%" ) )
+			    & "</text><text x='0' y='224' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>dos intervalos</text><line x1='252' x2='252' y1='162' y2='220' stroke='#2A3456'/><text x='268' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>LINHAS</text><text x='267' y='206' font-size='30' font-weight='700' fill='#F4F6FB'>"
+			    & ( FORMAT ( ndb, "0" ) )
+			    & "</text><text x='268' y='224' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>no ponto</text><text x='0' y='252' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>POR TIPO DE DIA</text><text x='504' y='252' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>todos os tipos, mesmo com o filtro</text><line x1='0' x2='504' y1='259' y2='259' stroke='#2A3456'/>"
+			    & ( CONCATENATEX ( tt, VAR y = 260 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_tipo_dia[tipo], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</text><rect x='280' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxt ) * 150, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 286 + DIVIDE ( [@e], emaxt ) * 150, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) )
+			    & "<text x='0' y='350' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>LINHAS QUE PASSAM AQUI</text><text x='504' y='350' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( nl > 5, "as 5 de maior espera extra de " & nl & " com traçado perto", "com traçado perto do ponto" ) )
+			    & "</text><line x1='0' x2='504' y1='357' y2='357' stroke='#2A3456'/>"
+			    & ( IF ( nl = 0, "<text x='0' y='380' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "O banco conta " & FORMAT ( ndb, "0" ) & IF ( ndb = 1, " linha", " linhas" ) & " aqui, mas nenhum traçado passa a até 150 m do ponto." )
+			    & "</text>", ( IF ( ISEMPTY ( tl ), "<text x='0' y='380' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhuma delas tem intervalo medido no recorte dos filtros.</text>", ( CONCATENATEX ( tl, VAR y = 358 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( "<tspan font-weight='700'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_linha[route_id], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & ( IF ( [@t], "*" ) )
+			    & "</tspan> "
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( [@nome] ) > 30, LEFT ( [@nome], 29 ) & "…", [@nome] ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) ) )
+			    & "</text><rect x='330' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxl ) * 110, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 336 + DIVIDE ( [@e], emaxl ) * 110, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) )
+			    & ( ( IF ( temt, "<text x='0' y='484' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "* " & UPPER ( LEFT ( oposta, 1 ) ) & MID ( oposta, 2, 50 ) & ": sem intervalo no filtro, número com todas as frequências." )
+			    & "</text>", "" ) )
+			    & ( IF ( nl - medl > 0, "<text x='0' y='"
+			    & ( IF ( temt, 500, 484 ) )
+			    & "' font-size='12' fill='#C9D0E4' font-family='Segoe UI, sans-serif'>"
+			    & ( FORMAT ( nl - medl, "0" ) & " de " & FORMAT ( nl, "0" ) & " sem intervalo medido no recorte (tipo de dia ou período)." )
+			    & "</text>", "" ) ) ) ) ) ) )
+			    & "<text x='0' y='526' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>HORÁRIOS QUE MAIS ATRASAM</text><text x='504' y='526' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( f2, "todas as frequências: sem intervalo no filtro", "das linhas daqui, não do ponto" ) )
+			    & "</text><line x1='0' x2='504' y1='533' y2='533' stroke='#2A3456'/>"
+			    & ( IF ( ISEMPTY ( tl ), "<text x='0' y='554' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhuma linha daqui tem intervalo medido no recorte dos filtros.</text>", ( IF ( ISEMPTY ( tf ), "<text x='0' y='554' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Sem intervalo medido nesses horários no recorte dos filtros.</text>", ( CONCATENATEX ( tf, VAR y = 534 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_faixa[faixa], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "<tspan font-size='13' fill='#C9D0E4' dx='6'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_faixa[horas], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</tspan>" )
+			    & "</text><rect x='280' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxf ) * 150, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='"
+			    & ( IF ( [@k] = 1, "#FF6B6B", "#FFB347" ) )
+			    & "'/><text x='"
+			    & ( FORMAT ( 286 + DIVIDE ( [@e], emaxf ) * 150, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) ) ) ) ) )
+			    & "<text x='0' y='624' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Números do ponto: últimas 4 semanas, não seguem o período.</text>" )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: 22fc9adf-9c65-52d4-8859-7e33a17ff433
+
+	/// Corpo do card da linha (onibus clicado).
+	measure 'Cidade card · linha' =
+			VAR rid = [Cidade card · id]
+			VAR fv = VALUES ( dim_frequencia[frequencia] )
+			VAR fsel = COUNTROWS ( fv ) = 1
+			VAR oposta = IF ( fsel && MAXX ( fv, dim_frequencia[frequencia] ) = "alta", "baixa frequência", "alta frequência" )
+			VAR nome = LOOKUPVALUE ( dim_linha[route_long_name], dim_linha[route_id], rid )
+			VAR td1 = FILTER ( ADDCOLUMNS ( GENERATESERIES ( 1, 7 ), "@e",
+			    VAR d = [Value] RETURN CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, dim_data[dia_semana_ordem] = d ) ), NOT ISBLANK ( [@e] ) )
+			VAR d1 = COUNTROWS ( td1 )
+			VAR dia1 = MINX ( td1, [Value] )
+			VAR existe2 = NOT ISBLANK ( CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ) ) )
+			VAR cai = fsel && d1 < 2 && existe2
+			VAR e = CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR em = CALCULATE ( [Espera média], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR rg = CALCULATE ( [Espera regular], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR cl = CALCULATE ( [Colados], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR cb = CALCULATE ( [Colados atrás de colado %], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR parte = CALCULATE ( [Parte da espera extra], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR pos = CALCULATE ( [Posição], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR nr = CALCULATE ( [Linhas na rede], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR erede = CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_linha ), REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR td = ADDCOLUMNS ( GENERATESERIES ( 1, 7 ), "@e", VAR d = [Value] RETURN CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ), dim_data[dia_semana_ordem] = d ) )
+			VAR tdn = FILTER ( td, NOT ISBLANK ( [@e] ) )
+			VAR nd = COUNTROWS ( tdn )
+			VAR dpior = MAXX ( TOPN ( 1, tdn, [@e], DESC, [Value], ASC ), [Value] )
+			VAR epior = MAXX ( tdn, [@e] )
+			VAR dmelhor = MAXX ( TOPN ( 1, tdn, [@e], ASC, [Value], ASC ), [Value] )
+			VAR emelhor = MINX ( tdn, [@e] )
+			VAR tf0 = CALCULATETABLE (
+			    ADDCOLUMNS ( dim_faixa, "@e1", [Espera extra],
+			        "@e2", IF ( fsel && NOT cai, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ) ),
+			    REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),
+			        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv ) )
+			VAR f2 = fsel && NOT cai && ISEMPTY ( FILTER ( tf0, NOT ISBLANK ( [@e1] ) ) )
+			VAR tf1 = FILTER ( ADDCOLUMNS ( tf0, "@e", IF ( f2, [@e2], [@e1] ) ), NOT ISBLANK ( [@e] ) )
+			VAR tfn = TOPN ( 6, tf1, [@e], DESC, dim_faixa[ordem], ASC )
+			VAR tf = ADDCOLUMNS ( tfn, "@k", VAR _v = [@e] VAR _c = dim_faixa[ordem] RETURN COUNTROWS ( FILTER ( tfn, [@e] > _v || ( [@e] = _v && dim_faixa[ordem] < _c ) ) ) + 1 )
+			VAR emaxf = MAXX ( tf, [@e] )
+			VAR al = CALCULATE ( [Alertas], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid )
+			VAR ac = CALCULATE ( [Acertos], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid )
+			RETURN
+			    "<text x='0' y='14' font-size='13' font-weight='700' fill='#FFB347' text-anchor='start' letter-spacing='1.6'>LINHA</text><text x='0' y='44' font-size='24' font-weight='700' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "<tspan fill='#FFB347'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( rid, "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</tspan> "
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( nome ) > 30, LEFT ( nome, 29 ) & "…", nome ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) ) )
+			    & "</text><text x='0' y='68' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( ISBLANK ( e ), "", FORMAT ( pos, "0" ) & "ª de " & FORMAT ( nr, "0" ) & " linhas no peso da espera extra da rede" ) )
+			    & "</text>"
+			    & ( IF ( ISBLANK ( e ), "<text x='0' y='100' font-size='15' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Sem intervalo medido no recorte dos filtros (período ou tipo de dia).</text>", ( IF ( cai, "<text x='0' y='96' font-size='13' font-weight='600' fill='#FFB347' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "Linha de " & oposta & ": " & IF ( d1 = 1, "só " & SWITCH ( dia1, 1, "segunda", 2, "terça", 3, "quarta", 4, "quinta", 5, "sexta", 6, "sábado", "domingo" ) & " teve trecho no filtro de frequência", "sem intervalo no filtro de frequência" ) & "." )
+			    & "</text><text x='0' y='112' font-size='13' font-weight='600' fill='#FFB347' text-anchor='start' font-family='Segoe UI, sans-serif'>Números com todas as frequências.</text>", "" ) )
+			    & "<g transform='translate(0,"
+			    & ( IF ( cai, 36, 0 ) )
+			    & ")'><text x='0' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA EXTRA</text><text x='-1' y='136' font-size='28' font-weight='700' fill='#FFB347'>"
+			    & ( "+"
+			    & ( FORMAT ( e, "0.00" ) )
+			    & "<tspan font-size='16' dx='5'>min</tspan>" )
+			    & "</text><text x='0' y='154' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "a rede: +" & FORMAT ( erede, "0.00" ) )
+			    & "</text><line x1='168' x2='168' y1='92' y2='150' stroke='#2A3456'/><text x='184' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA MÉDIA</text><text x='183' y='136' font-size='28' font-weight='700' fill='#6AA8FF'>"
+			    & ( ""
+			    & ( FORMAT ( em, "0.0" ) )
+			    & "<tspan font-size='16' dx='5'>min</tspan>" )
+			    & "</text><text x='184' y='154' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( FORMAT ( rg, "0.0" ) & " com intervalos iguais" )
+			    & "</text><line x1='336' x2='336' y1='92' y2='150' stroke='#2A3456'/><text x='352' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>COLADOS</text><text x='351' y='136' font-size='28' font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( cl, "0.0%" ) )
+			    & "</text><text x='352' y='154' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>dos intervalos</text><text x='0' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>COMBOIOS</text><text x='-1' y='206' font-size='28' font-weight='700' fill='#F4F6FB'>"
+			    & ( FORMAT ( cb, "0%" ) )
+			    & "</text><text x='0' y='224' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>3º ônibus em diante</text><line x1='168' x2='168' y1='162' y2='220' stroke='#2A3456'/><text x='184' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>DA REDE</text><text x='183' y='206' font-size='28' font-weight='700' fill='#FFB347'>"
+			    & ( FORMAT ( parte, "0.0%" ) )
+			    & "</text><text x='184' y='224' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>da espera extra</text><text x='0' y='252' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>HORÁRIOS QUE MAIS ATRASAM</text><text x='504' y='252' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( f2, "todas as frequências: sem intervalo no filtro", "da pior faixa para a melhor" ) )
+			    & "</text><line x1='0' x2='504' y1='259' y2='259' stroke='#2A3456'/>"
+			    & ( CONCATENATEX ( tf, VAR y = 260 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_faixa[faixa], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "<tspan font-size='13' fill='#C9D0E4' dx='6'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_faixa[horas], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</tspan>" )
+			    & "</text><rect x='300' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxf ) * 140, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='"
+			    & ( IF ( [@k] = 1, "#FF6B6B", "#FFB347" ) )
+			    & "'/><text x='"
+			    & ( FORMAT ( 306 + DIVIDE ( [@e], emaxf ) * 140, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) )
+			    & "<text x='0' y='412' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>DIAS QUE MAIS ATRASAM</text><text x='504' y='412' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>espera extra por dia da semana</text><line x1='0' x2='504' y1='419' y2='419' stroke='#2A3456'/>"
+			    & ( IF ( nd > 0, "<text x='34' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Seg</text><text x='106' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Ter</text><text x='178' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Qua</text><text x='250' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Qui</text><text x='322' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Sex</text><text x='394' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Sáb</text><text x='466' y='434' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='middle'>Dom</text>"
+			    & ( CONCATENATEX ( td, "<rect x='"
+			    & ( FORMAT ( ( [Value] - 1 ) * 72.00, "0.0", "en-US" ) )
+			    & "' y='442' width='68.0' height='30' rx='5' fill='"
+			    & ( IF ( ISBLANK ( [@e] ), "#182038", SWITCH ( TRUE (), [@e] < 0.5, "#18203A", [@e] < 1.0, "#1F2B47", [@e] < 1.5, "#2E3550", [@e] < 2.0, "#4A3F4F", [@e] < 2.5, "#6E4A45", [@e] < 3.0, "#94563A", [@e] < 3.5, "#B9652F", [@e] < 4.5, "#DE7A2C", [@e] < 6.0, "#F59A33", "#FFC15A" ) ) )
+			    & "' stroke='#2A3456'/><text x='"
+			    & ( FORMAT ( ( [Value] - 1 ) * 72.00 + 34.0, "0.0", "en-US" ) )
+			    & "' y='462' font-size='14' font-weight='700' text-anchor='middle' fill='"
+			    & ( IF ( [@e] < 3.0, "#F4F6FB", "#0A0E1C" ) )
+			    & "'>"
+			    & ( IF ( ISBLANK ( [@e] ), "", FORMAT ( [@e], "0.00" ) ) )
+			    & "</text>", "" ) )
+			    & "<text x='0' y='494' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( nd >= 2, "Pior: " & SWITCH ( dpior, 1, "Seg", 2, "Ter", 3, "Qua", 4, "Qui", 5, "Sex", 6, "Sáb", "Dom" ) & ", +" & FORMAT ( epior, "0.00" ) & " min · melhor: " & SWITCH ( dmelhor, 1, "Seg", 2, "Ter", 3, "Qua", 4, "Qui", 5, "Sex", 6, "Sáb", "Dom" ) & ", +" & FORMAT ( emelhor, "0.00" ) & " min.", "Só " & SWITCH ( dpior, 1, "Seg", 2, "Ter", 3, "Qua", 4, "Qui", 5, "Sex", 6, "Sáb", "Dom" ) & " tem intervalo medido no recorte: +" & FORMAT ( epior, "0.00" ) & " min." ) )
+			    & "</text>"
+			    & ( IF ( nd < 7, "<text x='0' y='512' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( COUNTROWS ( VALUES ( dim_tipo_dia[tipo_dia] ) ) < 3, "Dia em branco: fora do filtro de tipo de dia ou sem intervalo medido.", "Dia em branco: sem intervalo medido no recorte." ) )
+			    & "</text>", "" ) ), "<text x='0' y='460' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Sem intervalo medido por dia no recorte.</text>" ) )
+			    & "<text x='0' y='540' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>PREVISÃO DE COLADOS</text><line x1='0' x2='504' y1='547' y2='547' stroke='#2A3456'/>"
+			    & ( IF ( al > 0, "<text x='0' y='560' font-size='14' font-weight='400' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "No teste do modelo (fase 5), " & FORMAT ( al, "#,0" ) & " alertas nesta linha;" )
+			    & "</text><text x='0' y='578' font-size='14' font-weight='400' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( FORMAT ( DIVIDE ( ac, al ), "0%" ) & " chegaram colados de fato." )
+			    & "</text>", "<text x='0' y='560' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Sem alerta do modelo nesta linha no teste (fase 5).</text>" ) )
+			    & "</g>" ) )
+		isHidden
+		displayFolder: Cidade
+		lineageTag: 2301832f-6af0-5ad6-92a1-4ace254c3238
+
+	/// Corpo do card da rua ou da avenida.
+	measure 'Cidade card · rua' =
+			VAR tipo = [Cidade card · tipo]
+			VAR cid = [Cidade card · id]
+			VAR titulo = IF ( tipo = "via", SWITCH ( cid, "Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich", "Cristiano Machado", "Av. Cristiano Machado", "Raja Gabaglia", "Av. Raja Gabaglia", "Ursula Paulino", "R. Úrsula Paulino", "Nossa Senhora do Carmo", "Av. N. Sra. do Carmo", "Amazonas", "Av. Amazonas", "Dom Pedro II", "Av. Dom Pedro II", "Afonso Pena", "Av. Afonso Pena", "Carlos Luz", "Av. Pres. Carlos Luz", "Antonio Carlos", "Av. Pres. Antônio Carlos", "Contorno", "Av. do Contorno", cid ), cid )
+			VAR lk = SELECTCOLUMNS ( FILTER ( VALUES ( foco_cena[chave] ), LEFT ( foco_cena[chave], 2 ) = "L|" ), "r", MID ( foco_cena[chave], 3, 500 ) )
+			VAR sk = SELECTCOLUMNS ( FILTER ( VALUES ( foco_cena[chave] ), LEFT ( foco_cena[chave], 2 ) = "S|" ), "s", MID ( foco_cena[chave], 3, 500 ) )
+			VAR nl = COUNTROWS ( lk )
+			VAR np = COUNTROWS ( CALCULATETABLE ( FILTER ( VALUES ( fato_paradas[stop_id] ), [Ponto · horas] > 0 ), TREATAS ( sk, fato_paradas[stop_id] ) ) )
+			VAR es = CALCULATE ( [Ponto · espera extra], TREATAS ( sk, fato_paradas[stop_id] ) )
+			VAR cs = CALCULATE ( [Ponto · colados], TREATAS ( sk, fato_paradas[stop_id] ) )
+			VAR hs = CALCULATE ( [Ponto · horas], TREATAS ( sk, fato_paradas[stop_id] ) )
+			VAR fv = VALUES ( dim_frequencia[frequencia] )
+			VAR fsel = COUNTROWS ( fv ) = 1
+			VAR oposta = IF ( fsel && MAXX ( fv, dim_frequencia[frequencia] ) = "alta", "baixa frequência", "alta frequência" )
+			VAR todos = FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],
+			    "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) )
+			VAR pn = TOPN ( 3, FILTER ( todos, fato_paradas[stop_id] IN sk ), [@v], DESC, fato_paradas[stop_id], ASC )
+			VAR pt = ADDCOLUMNS ( pn, "@k", VAR _v = [@v] VAR _c = fato_paradas[stop_id] RETURN COUNTROWS ( FILTER ( pn, [@v] > _v || ( [@v] = _v && fato_paradas[stop_id] < _c ) ) ) + 1,
+			    "@pos", VAR _v = [@v] VAR _c = fato_paradas[stop_id] RETURN COUNTROWS ( FILTER ( todos, [@v] > _v || ( [@v] = _v && fato_paradas[stop_id] < _c ) ) ) + 1,
+			    "@nome", CALCULATE ( MAX ( fato_paradas[stop_name] ) ), "@c", [Ponto · colados] )
+			VAR emaxp = MAXX ( pt, [@e] )
+			VAR tl0 = CALCULATETABLE (
+			    ADDCOLUMNS ( VALUES ( dim_linha[route_id] ), "@e1", [Espera extra],
+			        "@e2", IF ( fsel, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ),
+			        "@nome", CALCULATE ( MAX ( dim_linha[route_long_name] ) ) ),
+			    REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] ) )
+			VAR tl1 = FILTER ( ADDCOLUMNS ( tl0, "@e", IF ( ISBLANK ( [@e1] ), [@e2], [@e1] ),
+			    "@t", ISBLANK ( [@e1] ) && NOT ISBLANK ( [@e2] ) ), NOT ISBLANK ( [@e] ) )
+			VAR tln = TOPN ( 5, tl1, [@e], DESC, dim_linha[route_id], ASC )
+			VAR tl = ADDCOLUMNS ( tln, "@k", VAR _v = [@e] VAR _c = dim_linha[route_id] RETURN COUNTROWS ( FILTER ( tln, [@e] > _v || ( [@e] = _v && dim_linha[route_id] < _c ) ) ) + 1 )
+			VAR emaxl = MAXX ( tl, [@e] )
+			VAR medl = COUNTROWS ( tl1 )
+			VAR temt = NOT ISEMPTY ( FILTER ( tl, [@t] ) )
+			VAR tf0 = CALCULATETABLE (
+			    ADDCOLUMNS ( dim_faixa, "@e1", [Espera extra],
+			        "@e2", IF ( fsel, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ) ),
+			    REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] ) )
+			VAR f2 = fsel && ISEMPTY ( FILTER ( tf0, NOT ISBLANK ( [@e1] ) ) )
+			VAR tf1 = FILTER ( ADDCOLUMNS ( tf0, "@e", IF ( f2, [@e2], [@e1] ) ), NOT ISBLANK ( [@e] ) )
+			VAR tfn = TOPN ( 3, tf1, [@e], DESC, dim_faixa[ordem], ASC )
+			VAR tf = ADDCOLUMNS ( tfn, "@k", VAR _v = [@e] VAR _c = dim_faixa[ordem] RETURN COUNTROWS ( FILTER ( tfn, [@e] > _v || ( [@e] = _v && dim_faixa[ordem] < _c ) ) ) + 1 )
+			VAR emaxf = MAXX ( tf, [@e] )
+			RETURN
+			    "<text x='0' y='14' font-size='13' font-weight='700' fill='#6AA8FF' text-anchor='start' letter-spacing='1.6'>"
+			    & ( IF ( tipo = "via", "AVENIDA", "RUA" ) )
+			    & "</text><text x='0' y='44' font-size='24' font-weight='700' fill='#F4F6FB' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( titulo ) > 38, LEFT ( titulo, 37 ) & "…", titulo ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</text><text x='0' y='68' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( ( FORMAT ( nl, "0" ) & IF ( nl = 1, " linha passa nela", " linhas passam nela" ) )
+			    & ( IF ( np > 0, " · "
+			    & ( FORMAT ( np, "0" ) & IF ( np = 1, " ponto com o nome dela", " pontos com o nome dela" ) ), "" ) ) )
+			    & "</text>"
+			    & ( IF ( np > 0, "<text x='0' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>ESPERA EXTRA</text><text x='-1' y='136' font-size='30' font-weight='700' fill='#FFB347'>"
+			    & ( "+"
+			    & ( FORMAT ( es, "0.00" ) )
+			    & "<tspan font-size='16' dx='5'>min</tspan>" )
+			    & "</text><text x='0' y='154' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "média dos pontos · a rede: +" & FORMAT ( [Ponto · espera extra], "0.00" ) )
+			    & "</text><line x1='252' x2='252' y1='92' y2='150' stroke='#2A3456'/><text x='268' y='105' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>COLADOS</text><text x='267' y='136' font-size='30' font-weight='700' fill='#FF6B6B'>"
+			    & ( FORMAT ( cs, "0.0%" ) )
+			    & "</text><text x='268' y='154' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>nos pontos dela</text><text x='0' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>HORAS</text><text x='-1' y='206' font-size='30' font-weight='700' fill='#F4F6FB'>"
+			    & ( FORMAT ( hs, "#,0" ) )
+			    & "</text><text x='0' y='224' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>de serviço nos pontos</text><line x1='252' x2='252' y1='162' y2='220' stroke='#2A3456'/><text x='268' y='175' font-size='12' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.2'>LINHAS</text><text x='267' y='206' font-size='30' font-weight='700' fill='#F4F6FB'>"
+			    & ( FORMAT ( nl, "0" ) )
+			    & "</text><text x='268' y='224' font-size='13' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>andam nela</text>", "<text x='0' y='120' font-size='15' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhum ponto do banco tem o nome desta rua: aqui só as linhas.</text>" ) )
+			    & "<text x='0' y='252' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>LINHAS QUE PASSAM NELA</text><text x='504' y='252' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( nl > 5, "as 5 de maior espera extra de " & nl, "no traçado da BHTrans" ) )
+			    & "</text><line x1='0' x2='504' y1='259' y2='259' stroke='#2A3456'/>"
+			    & ( IF ( nl = 0, "<text x='0' y='282' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhuma linha anda nela por 250 m ou mais.</text>", ( IF ( ISEMPTY ( tl ), "<text x='0' y='282' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhuma delas tem intervalo medido no recorte dos filtros.</text>", ( CONCATENATEX ( tl, VAR y = 260 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( "<tspan font-weight='700'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_linha[route_id], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & ( IF ( [@t], "*" ) )
+			    & "</tspan> "
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( [@nome] ) > 30, LEFT ( [@nome], 29 ) & "…", [@nome] ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) ) )
+			    & "</text><rect x='330' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxl ) * 110, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 336 + DIVIDE ( [@e], emaxl ) * 110, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) )
+			    & ( ( IF ( temt, "<text x='0' y='386' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>"
+			    & ( "* " & UPPER ( LEFT ( oposta, 1 ) ) & MID ( oposta, 2, 50 ) & ": sem intervalo no filtro, número com todas as frequências." )
+			    & "</text>", "" ) )
+			    & ( IF ( nl - medl > 0, "<text x='0' y='"
+			    & ( IF ( temt, 402, 386 ) )
+			    & "' font-size='12' fill='#C9D0E4' font-family='Segoe UI, sans-serif'>"
+			    & ( FORMAT ( nl - medl, "0" ) & " de " & FORMAT ( nl, "0" ) & " sem intervalo medido no recorte (tipo de dia ou período)." )
+			    & "</text>", "" ) ) ) ) ) ) )
+			    & "<text x='0' y='428' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>PIORES PONTOS DELA</text><text x='504' y='428' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>o número é o do mapa · colados à direita</text><line x1='0' x2='504' y1='435' y2='435' stroke='#2A3456'/>"
+			    & ( IF ( ISEMPTY ( pt ), "<text x='0' y='458' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhum ponto dela está no mapa com os filtros de agora.</text>", ( CONCATENATEX ( pt, VAR y = 436 + ( [@k] - 1 ) * 22 RETURN ( "<rect x='0' y='"
+			    & ( FORMAT ( y + 2.0, "0.0", "en-US" ) )
+			    & "' width='32' height='18' rx='9' fill='#F4F6FB'/><text x='16' y='"
+			    & ( FORMAT ( y + 15.5, "0.0", "en-US" ) )
+			    & "' font-size='12' font-weight='700' fill='#0A0E1C' text-anchor='middle' font-family='Bahnschrift, DIN Alternate, Segoe UI, sans-serif'>"
+			    & ( FORMAT ( [@pos], "0" ) )
+			    & "</text>" )
+			    & ( "<text x='40' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( IF ( LEN ( [@nome] ) > 30, LEFT ( [@nome], 29 ) & "…", [@nome] ), "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) ) )
+			    & "</text><rect x='300' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxp ) * 70, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='#FFB347'/><text x='"
+			    & ( FORMAT ( 306 + DIVIDE ( [@e], emaxp ) * 70, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text><text x='504' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='14' fill='#FF6B6B' text-anchor='end'>"
+			    & ( FORMAT ( [@c], "0.0%" ) )
+			    & "</text>" ), "", [@k], ASC ) ) ) )
+			    & "<text x='0' y='528' font-size='13' font-weight='700' fill='#C9D0E4' text-anchor='start' letter-spacing='1.4'>HORÁRIOS QUE MAIS ATRASAM</text><text x='504' y='528' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='end' font-family='Segoe UI, sans-serif'>"
+			    & ( IF ( f2, "todas as frequências: sem intervalo no filtro", "das linhas desta rua" ) )
+			    & "</text><line x1='0' x2='504' y1='535' y2='535' stroke='#2A3456'/>"
+			    & ( IF ( ISEMPTY ( tl ), "<text x='0' y='556' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Nenhuma linha daqui tem intervalo medido no recorte dos filtros.</text>", ( IF ( ISEMPTY ( tf ), "<text x='0' y='556' font-size='14' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Sem intervalo medido nesses horários no recorte dos filtros.</text>", ( CONCATENATEX ( tf, VAR y = 536 + ( [@k] - 1 ) * 22 RETURN "<text x='0' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' fill='#F4F6FB' font-family='Segoe UI, sans-serif'>"
+			    & ( ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_faixa[faixa], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "<tspan font-size='13' fill='#C9D0E4' dx='6'>"
+			    & ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( dim_faixa[horas], "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+			    & "</tspan>" )
+			    & "</text><rect x='280' y='"
+			    & ( FORMAT ( y + 7.0, "0.0", "en-US" ) )
+			    & "' width='"
+			    & ( FORMAT ( DIVIDE ( [@e], emaxf ) * 150, "0.0", "en-US" ) )
+			    & "' height='10' rx='3' fill='"
+			    & ( IF ( [@k] = 1, "#FF6B6B", "#FFB347" ) )
+			    & "'/><text x='"
+			    & ( FORMAT ( 286 + DIVIDE ( [@e], emaxf ) * 150, "0.0", "en-US" ) )
+			    & "' y='"
+			    & ( FORMAT ( y + 15.4, "0.0", "en-US" ) )
+			    & "' font-size='15' font-weight='700' fill='#F4F6FB'>+"
+			    & ( FORMAT ( [@e], "0.00" ) )
+			    & "</text>", "", [@k], ASC ) ) ) ) ) )
+			    & "<text x='0' y='624' font-size='12' font-weight='400' fill='#C9D0E4' text-anchor='start' font-family='Segoe UI, sans-serif'>Pontos: últimas 4 semanas, não seguem o período.</text>"
+		isHidden
+		displayFolder: Cidade
+		lineageTag: 090824d6-45a2-5b37-b240-6eb6fad72356
 
 	column x
 		dataType: int64

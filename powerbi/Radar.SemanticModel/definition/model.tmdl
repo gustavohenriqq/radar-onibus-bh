@@ -27,6 +27,7 @@ ref table dim_frequencia
 ref table dim_classe
 ref table sel_periodo
 ref table sel_espacamento
+ref table foco_cena
 ref table _Medidas
 
 ref cultureInfo pt-BR

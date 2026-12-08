@@ -1,0 +1,60 @@
+{
+    "dataRoles": [
+        { "displayName": "Ponto", "name": "ponto", "kind": "Grouping" },
+        { "displayName": "Nome do ponto", "name": "nome", "kind": "Measure" },
+        { "displayName": "Latitude", "name": "lat", "kind": "Measure" },
+        { "displayName": "Longitude", "name": "lon", "kind": "Measure" },
+        { "displayName": "Espera extra", "name": "extra", "kind": "Measure" },
+        { "displayName": "Colados", "name": "colados", "kind": "Measure" },
+        { "displayName": "Horas de serviço", "name": "horas", "kind": "Measure" },
+        { "displayName": "Linhas", "name": "linhas", "kind": "Measure" },
+        { "displayName": "Volume (ordem)", "name": "volume", "kind": "Measure" },
+        { "displayName": "Cor", "name": "cor", "kind": "Measure" },
+        { "displayName": "Avenidas do ponto (texto)", "name": "vias", "kind": "Measure" },
+        { "displayName": "Resumo (texto)", "name": "resumo", "kind": "Measure" },
+        { "displayName": "Nome de todo ponto com serviço", "name": "rotulo", "kind": "Measure" }
+    ],
+    "dataViewMappings": [
+        {
+            "conditions": [
+                {
+                    "ponto": { "max": 1 }, "nome": { "max": 1 }, "lat": { "max": 1 }, "lon": { "max": 1 },
+                    "extra": { "max": 1 }, "colados": { "max": 1 }, "horas": { "max": 1 }, "linhas": { "max": 1 },
+                    "volume": { "max": 1 }, "cor": { "max": 1 }, "vias": { "max": 1 }, "resumo": { "max": 1 },
+                    "rotulo": { "max": 1 }
+                }
+            ],
+            "categorical": {
+                "categories": {
+                    "for": { "in": "ponto" },
+                    "dataReductionAlgorithm": { "top": { "count": 30000 } }
+                },
+                "values": {
+                    "select": [
+                        { "bind": { "to": "nome" } },
+                        { "bind": { "to": "lat" } },
+                        { "bind": { "to": "lon" } },
+                        { "bind": { "to": "extra" } },
+                        { "bind": { "to": "colados" } },
+                        { "bind": { "to": "horas" } },
+                        { "bind": { "to": "linhas" } },
+                        { "bind": { "to": "volume" } },
+                        { "bind": { "to": "cor" } },
+                        { "bind": { "to": "vias" } },
+                        { "bind": { "to": "resumo" } },
+                        { "bind": { "to": "rotulo" } }
+                    ]
+                }
+            }
+        }
+    ],
+    "objects": {
+        "general": {
+            "properties": {
+                "filter": { "type": { "filter": true } }
+            }
+        }
+    },
+    "supportsKeyboardFocus": true,
+    "privileges": []
+}

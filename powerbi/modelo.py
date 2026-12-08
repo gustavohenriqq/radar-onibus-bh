@@ -10,6 +10,7 @@ Nenhum numero do relatorio e digitado: tudo sai de medida.
 from __future__ import annotations
 
 import ast
+import json
 import uuid
 from pathlib import Path
 
@@ -30,6 +31,15 @@ ESCALA = [(0.5, "#18203A"), (1.0, "#1F2B47"), (1.5, "#2E3550"), (2.0, "#4A3F4F")
 
 HORAS_MIN_PARADA = 25  # o mesmo corte do painel web (painel/paginas.py)
 TOP_CALOR = 30  # linhas no mapa de calor linha x faixa
+# Avenidas (paginas Cidade e Onde agir): o ponto entra na avenida quando o nome dele contem a chave.
+# Chave e rotulo, os mesmos de painel/paginas.py (VIAS e HORAS_MIN_VIA).
+VIAS = [("Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich"), ("Cristiano Machado", "Av. Cristiano Machado"),
+        ("Raja Gabaglia", "Av. Raja Gabaglia"), ("Ursula Paulino", "R. Úrsula Paulino"),
+        ("Nossa Senhora do Carmo", "Av. N. Sra. do Carmo"), ("Amazonas", "Av. Amazonas"),
+        ("Dom Pedro II", "Av. Dom Pedro II"), ("Afonso Pena", "Av. Afonso Pena"),
+        ("Carlos Luz", "Av. Pres. Carlos Luz"), ("Antonio Carlos", "Av. Pres. Antônio Carlos"),
+        ("Contorno", "Av. do Contorno")]
+HORAS_MIN_VIA = 5000  # horas de servico nos pontos para a avenida entrar
 # Faixas horarias da Gold (gold/seeds/faixa_horaria.csv): codigo, nome e horas, na ordem do dia
 FAIXAS = [("madrugada", "Madrugada", "0h às 5h"), ("inicio_manha", "Início da manhã", "5h às 6h"),
           ("pico_manha", "Pico da manhã", "6h às 9h"), ("entre_picos", "Entre picos", "9h às 16h"),
@@ -235,7 +245,33 @@ def calc_eventos() -> str:
             + ",\n        ".join(linhas) + "\n    }\n)")
 
 
+def geo_cena() -> dict:
+    """O geo.js da cena (var RADAR_GEO = {...};), o mesmo que o visual da cidade leva no pacote."""
+    t = (RAIZ / "painel" / "cidade" / "geo.js").read_text(encoding="utf-8")
+    return json.loads(t[t.index("{"):t.rindex("};") + 1])
+
+
+def calc_foco() -> str:
+    """foco_cena: toda chave que o visual da cidade pode mandar no filtro (powerbi/cidade/src/visual.ts).
+
+    L| linha (dim_linha e as do tracado do geo.js), P| ponto clicado, S| ponto da rua ou da avenida,
+    R| rua (rotulo do geo.js), V| avenida (VIAS). Tabela solta, sem relacao: so o card da pagina le o filtro.
+    """
+    geo = geo_cena()
+    fixas = ([f"L|{l[0]}" for l in geo["linhas"]] + [f"R|{n[0]}" for n in geo["nomes"]]
+             + [f"V|{k}" for k, _ in VIAS])
+    linhas = ",\n        ".join(f"{{ {dax_texto(k)} }}" for k in dict.fromkeys(fixas))
+    return ('\nDISTINCT (\n    UNION (\n'
+            '        SELECTCOLUMNS ( VALUES ( dim_linha[route_id] ), "chave", "L|" & dim_linha[route_id] ),\n'
+            '        SELECTCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "chave", "P|" & fato_paradas[stop_id] ),\n'
+            '        SELECTCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "chave", "S|" & fato_paradas[stop_id] ),\n'
+            f'        DATATABLE ( "chave", STRING, {{\n        {linhas} }} )\n    )\n)')
+
+
 CALCULADAS = {
+    "foco_cena": ("Chaves do que foi clicado na cena da pagina Cidade (L| linha, P| ponto, S| ponto da rua, R| rua, "
+                  "V| avenida). Sem relacao: o visual da cidade filtra, so o card le.",
+                  calc_foco, [("chave", "string", None)]),
     "dim_data": (
         "Calendario dos dias com dado, com dia da semana, semana e eventos do painel web.",
         """
@@ -299,7 +335,7 @@ VAR dias = CALENDAR ( MIN ( fato_linha[data_bh] ), ultimo )
 RETURN
     UNION (
         SELECTCOLUMNS ( dias, "periodo", "Tudo desde 15/09", "ordem", 1, "data", [Date] ),
-        SELECTCOLUMNS ( FILTER ( dias, [Date] > ultimo - 28 ), "periodo", "Últimos 28 dias", "ordem", 2, "data", [Date] ),
+        SELECTCOLUMNS ( FILTER ( dias, [Date] > ultimo - 28 ), "periodo", "Últimas 4 semanas", "ordem", 2, "data", [Date] ),
         SELECTCOLUMNS ( FILTER ( dias, [Date] > ultimo - 7 ), "periodo", "Últimos 7 dias", "ordem", 3, "data", [Date] )
     )""",
         [("periodo", "string", None), ("ordem", "int64", "0"), ("data", "dateTime", "dd/mm/yyyy")]),
@@ -315,6 +351,8 @@ def tmdl_calculada(tabela: str) -> str:
     doc, dax, colunas = CALCULADAS[tabela]
     if dax is None:
         dax = calc_eventos()
+    elif callable(dax):
+        dax = dax()
     corpo = "\n".join(tmdl_coluna(tabela, c, t, fonte=f"[{c}]", formato=f) for c, t, f in colunas)
     return (f"/// {doc}\ntable {tabela}\n\tlineageTag: {tag('tabela', tabela)}\n\n{corpo}\n"
             f"\tpartition {tabela} = calculated\n\t\tmode: import\n\t\tsource =\n{bloco(dax, 4)}\n")
@@ -409,6 +447,32 @@ def hexa(c: str) -> str:
     return c.replace("#", "%23")
 
 
+def dax_vias() -> str:
+    """Tabela das avenidas em DAX: chave (k) e rotulo (rot)."""
+    linhas = ",\n        ".join(f"{{ {dax_texto(k)}, {dax_texto(rot)} }}" for k, rot in VIAS)
+    return f'DATATABLE ( "k", STRING, "rot", STRING, {{\n        {linhas} }} )'
+
+
+def na_via(medida: str, sem_ponto: bool = False) -> str:
+    """A medida so nos pontos da avenida da linha corrente ([k]): os que tem a chave no nome.
+
+    sem_ponto tira tambem o filtro de fato_paradas[stop_id], que e o que a cena da pagina Cidade poe
+    quando uma avenida e escolhida: sem isso a avenida seria medida so nos pontos filtrados.
+    """
+    fora = f", REMOVEFILTERS ( {P}[stop_id] )" if sem_ponto else ""
+    return (f"VAR _via = [k] RETURN CALCULATE ( {medida}, FILTER ( ALL ( {P}[stop_name] ), "
+            f"CONTAINSSTRING ( {P}[stop_name], _via ) ){fora} )")
+
+
+def tabela_vias(sem_ponto: bool = False) -> str:
+    """VAR vias e VAR t: as avenidas com HORAS_MIN_VIA horas ou mais nos pontos, com a espera extra (@e),
+    os colados (@c) e as horas (@h) da media dos pontos de cada uma."""
+    return (f"VAR vias = {dax_vias()}\n"
+            f'VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", {na_via("[Ponto · espera extra]", sem_ponto)},\n'
+            f'        "@c", {na_via("[Ponto · colados]", sem_ponto)},\n'
+            f'        "@h", {na_via("[Ponto · horas]", sem_ponto)} ), [@h] >= {HORAS_MIN_VIA} )\n')
+
+
 def medidas() -> list[tuple]:
     """(nome, DAX, formato, pasta, descricao, opcoes). opcoes: imagem, oculta."""
     m = []
@@ -501,9 +565,11 @@ def medidas() -> list[tuple]:
     add("Δ espera extra", "VAR a = [Espera extra anterior]\nRETURN IF ( NOT ISBLANK ( a ), [Espera extra] - a )",
         "+0.00;-0.00;0.00", pa, "Espera extra menos a do periodo anterior (min).")
     add("Texto da variação",
-        "VAR d = [Δ espera extra]\nRETURN\n    IF ( ISBLANK ( d ), \"Sem período anterior completo para comparar\",\n"
-        "        IF ( d > 0, \"▲ +\", \"▼ −\" ) & FORMAT ( ABS ( d ), \"0.00\" ) & \" min contra os \"\n"
-        "            & [Dias no período] & \" dias anteriores\" )",
+        "VAR d = [Δ espera extra]\nVAR n = [Dias no período]\n"
+        "VAR antes = SWITCH ( TRUE (), n = 7, \"a semana anterior\",\n"
+        "    MOD ( n, 7 ) = 0, \"as \" & QUOTIENT ( n, 7 ) & \" semanas anteriores\", \"os \" & n & \" dias anteriores\" )\n"
+        "RETURN\n    IF ( ISBLANK ( d ), \"Sem período anterior completo para comparar\",\n"
+        "        IF ( d > 0, \"▲ +\", \"▼ −\" ) & FORMAT ( ABS ( d ), \"0.00\" ) & \" min contra \" & antes )",
         None, pa, "Variacao da espera extra contra o periodo anterior, em texto.")
     add("Cor da variação", f'IF ( [Δ espera extra] > 0, "{VERMELHO}", IF ( [Δ espera extra] < 0, "{VERDE}", "{SUAVE}" ) )',
         None, "Cores", "Vermelho quando a espera extra subiu, verde quando caiu.", oculta=True)
@@ -643,13 +709,54 @@ def medidas() -> list[tuple]:
         "0.00", pp, "Espera extra media dos pontos do mapa.")
     add("Janela dos pontos",
         f'"DE " & FORMAT ( MIN ( {P}[janela_ini] ), "dd/mm" ) & " A " & FORMAT ( MAX ( {P}[janela_fim] ), "dd/mm" )',
-        None, pp, "Janela de 28 dias dos pontos.")
+        None, pp, "Janela de 4 semanas dos pontos.")
     add("Ponto · parte",
         f"VAR v = IF ( NOT ISBLANK ( [Ponto · mapa espera] ), [Ponto · volume] )\n"
         f"VAR tot = CALCULATE ( SUMX ( {filtro_h}, [Ponto · volume] ), REMOVEFILTERS ( {P}[stop_id], {P}[stop_name] ) )\n"
         "RETURN DIVIDE ( v, tot )",
         "0.0%", pp, "Parte da espera extra dos pontos do mapa que esta no ponto.")
     add("Cor do ponto", escala_cor("[Ponto · mapa espera]"), None, "Cores", "Cor do ponto no mapa.", oculta=True)
+
+    # --- Cidade (visual proprio, powerbi/cidade): uma linha por ponto, mais dois textos ---------------
+    cd = "Cidade"
+    add("Ponto · nome", f"IF ( NOT ISBLANK ( [Ponto · mapa espera] ), MAX ( {P}[stop_name] ) )", None, cd,
+        "Nome do ponto (so dos pontos do mapa, com 25 horas ou mais).")
+    add("Cidade · nome do ponto", f"IF ( [Ponto · horas] > 0, MAX ( {P}[stop_name] ) )", None, cd,
+        "Nome de todo ponto com servico no recorte: o visual acha por ele os pontos da rua ou da avenida clicada "
+        "(a rua conta tambem os pontos fora do mapa).", oculta=True)
+    # O visual avalia esta medida em cada ponto (uns 9 mil). O corte de horas da avenida nao depende do
+    # ponto, mas custa uma varredura de nomes: por isso so e conferido nas avenidas que o nome do ponto
+    # ja cita (FILTER sobre minhas), o que deixa de fora a grande maioria dos pontos.
+    add("Cidade · vias",
+        "VAR nome = [Ponto · nome]\n"
+        f"VAR vias = {dax_vias()}\n"
+        "VAR minhas = FILTER ( vias, CONTAINSSTRING ( nome, [k] ) )\n"
+        f"VAR validas = FILTER ( minhas, {na_via('[Ponto · horas]', sem_ponto=True)} >= {HORAS_MIN_VIA} )\n"
+        'RETURN\n    IF ( NOT ISBLANK ( nome ), CONCATENATEX ( validas, [k], "|", [k], ASC ) )',
+        None, cd, "Chaves das avenidas a que o ponto pertence (o nome do ponto contem a chave), unidas por |. So as "
+        f"avenidas com {HORAS_MIN_VIA} horas ou mais nos pontos, o mesmo corte do painel de corredores.", oculta=True)
+    # O resumo vale para a rede, nao para o ponto. Para o visual nao pedir o mesmo texto 9 mil vezes, ele
+    # so sai numa linha: a do menor stop_id do recorte (o IF so avalia o texto onde a condicao vale, e
+    # todo o texto ignora o filtro de ponto). O visual le o resumo da linha em que ele vier.
+    escala = "|".join(f'{"" if limite is None else limite};{cor}' for limite, cor in ESCALA)
+    fora_ponto = f"REMOVEFILTERS ( {P}[stop_id] )"
+    add("Cidade · resumo",
+        f"VAR eu = SELECTEDVALUE ( {P}[stop_id] )\n"
+        f"VAR primeiro = CALCULATE ( MIN ( {P}[stop_id] ), {fora_ponto} )\n"
+        "RETURN\n    IF ( NOT ISBLANK ( eu ) && eu = primeiro,\n"
+        + "".join(f"        {linha}\n" for linha in tabela_vias(sem_ponto=True).splitlines())
+        + "        VAR rede = CALCULATE (\n"
+        '            FORMAT ( [Pontos no mapa], "0" ) & ";" & FORMAT ( [Ponto · espera extra rede], "0.000", "en-US" )\n'
+        '                & ";" & SUBSTITUTE ( LOWER ( [Janela dos pontos] ), "de ", "" ),\n'
+        f"            {fora_ponto} )\n"
+        "        VAR avenidas = CONCATENATEX ( t,\n"
+        '            [k] & ";" & [rot] & ";" & FORMAT ( [@e], "0.000", "en-US" ) & ";" & FORMAT ( [@c], "0.0000", "en-US" )\n'
+        '                & ";" & FORMAT ( [@h], "0.0", "en-US" ),\n'
+        '            "|", [@e], DESC, [rot], ASC )\n'
+        f'        RETURN rede & "~" & avenidas & "~" & {dax_texto(escala)} )',
+        None, cd, "Texto para o visual da cidade, em tres partes separadas por ~. Rede: pontos do mapa; espera extra; "
+        "janela. Avenidas, da maior espera extra para a menor: chave; rotulo; espera extra; colados; horas, separadas "
+        "por |. Escala de cor: limite; cor. Ignora o filtro de ponto e so sai na linha do menor stop_id.", oculta=True)
 
     # --- Histograma -------------------------------------------------------------------------
     hh = "Histograma"
@@ -772,7 +879,7 @@ def tmdl_medidas() -> str:
 
 TABELAS = ["fato_linha", "fato_hist", "fato_paradas", "fato_qualidade", "fato_previsao", "dim_linha", "cargas",
            "eventos", "dim_data", "dim_faixa", "dim_tipo_dia", "dim_frequencia", "dim_classe", "sel_periodo",
-           "sel_espacamento", "_Medidas"]
+           "sel_espacamento", "foco_cena", "_Medidas"]
 
 
 def arquivos_modelo(servidor: str, banco: str) -> dict[str, str]:

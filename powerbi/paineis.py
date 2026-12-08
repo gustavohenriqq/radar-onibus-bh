@@ -13,8 +13,8 @@ nenhum numero e recalculado aqui. Ordenar, escolher as N maiores e posicionar e 
 """
 from __future__ import annotations
 
-from modelo import (AMBAR, APAGADO, AZUL, BORDA, ESCALA, FAIXAS, FUNDO, PAINEL, PAINEL2, SUAVE, TEXTO, VERDE, VERMELHO,
-                    quebrar)
+from modelo import (AMBAR, APAGADO, AZUL, BORDA, ESCALA, FAIXAS, FUNDO, HORAS_MIN_PARADA, PAINEL, PAINEL2, SUAVE,
+                    TEXTO, VERDE, VERMELHO, VIAS, quebrar, tabela_vias)
 
 NUM = "Bahnschrift, DIN Alternate, Segoe UI, sans-serif"
 FRASE = "Segoe UI, sans-serif"
@@ -190,7 +190,7 @@ def azulejo(x: int, y: int, w: int, h: int, rotulo: str, valor: D, nota: str, co
 
 def faixa_numeros(w: int, itens: list, y_rot: int = 52, y_val: int = 126, y_nota: int = 162, tam: int = 64,
                   x0: int = 0, h: int = 190, tam_rot: int = 15, tam_nota: int = 17) -> list:
-    """Numeros lado a lado separados por fios: (rotulo, valor D, nota, cor)."""
+    """Numeros lado a lado separados por fios: (rotulo, valor D, nota, cor). A nota pode ser um trecho DAX."""
     col = (w - x0) / len(itens)
     partes = []
     for i, (rot, val, nota, cor) in enumerate(itens):
@@ -201,8 +201,10 @@ def faixa_numeros(w: int, itens: list, y_rot: int = 52, y_val: int = 126, y_nota
         x = xi + (34 if i or x0 == 0 else 0)
         partes += [texto(x, y_rot, rot, tam_rot, SUAVE, 700, espaco=1.6 if tam_rot > 13 else 1.1),
                    f"<text x='{x - 2}' y='{y_val}' font-size='{tam}' font-weight='700' fill='{cor}'>", val, "</text>"]
-        if nota:
-            partes.append(nota if isinstance(nota, D) else texto(x, y_nota, nota, tam_nota, SUAVE, 400, fonte=FRASE))
+        if isinstance(nota, D):
+            partes += [abre_texto(x, y_nota, tam_nota, SUAVE, 400, fonte=FRASE), nota, "</text>"]
+        elif nota:
+            partes.append(texto(x, y_nota, nota, tam_nota, SUAVE, 400, fonte=FRASE))
     return partes
 
 
@@ -1259,44 +1261,40 @@ def html_operacao(w: int, h: int) -> str:
             f'    CONCATENATEX ( um, {svg(w, h, corpo)}, "" ) )')
 
 
-VIAS = [("Waldyr Soeiro Emrich", "Av. Waldyr Soeiro Emrich"), ("Cristiano Machado", "Av. Cristiano Machado"),
-        ("Raja Gabaglia", "Av. Raja Gabaglia"), ("Ursula Paulino", "R. Úrsula Paulino"),
-        ("Nossa Senhora do Carmo", "Av. N. Sra. do Carmo"), ("Amazonas", "Av. Amazonas"),
-        ("Dom Pedro II", "Av. Dom Pedro II"), ("Afonso Pena", "Av. Afonso Pena"),
-        ("Carlos Luz", "Av. Pres. Carlos Luz"), ("Antonio Carlos", "Av. Pres. Antônio Carlos"),
-        ("Contorno", "Av. do Contorno")]
-TOP_VIAS = 5
+TOP_VIAS = 5  # as avenidas (VIAS) e o corte de horas estao no modelo.py
 
 
-def html_corredores(w: int, h: int) -> str:
-    """As avenidas de maior espera extra media nos pontos (ultimos 28 dias), contra a media da rede."""
+def html_corredores(w: int, h: int, bx: int = 300, bl: int = 330, letras: tuple = (18, 19, 17),
+                    sem_ponto: bool = False) -> str:
+    """As avenidas de maior espera extra media nos pontos (ultimos 28 dias), contra a media da rede.
+
+    bx e bl: onde comeca e quanto mede a barra; letras: tamanho do rotulo, do valor e dos colados.
+    sem_ponto: ignora o filtro de fato_paradas[stop_id] (pagina Cidade, onde a cena filtra os pontos).
+    """
     rh = h / TOP_VIAS
-    bx, bl, xc = 300, 330, w
+    xc = w
+    t_rot, t_val, t_col = letras
     yt = f"y + {rh / 2 + 6:.1f}"
     item = junta(
-        "<text x='0' y='", c(yt), f"' font-size='18' font-weight='600' fill='{TEXTO}' font-family='{FRASE}'>",
+        "<text x='0' y='", c(yt), f"' font-size='{t_rot}' font-weight='600' fill='{TEXTO}' font-family='{FRASE}'>",
         D("[rot]"), "</text>",
         f"<rect x='{bx}' y='", c(f"y + {rh / 2 - 10:.1f}"), "' width='", c(f"[@e] / topo * {bl}"),
         f"' height='20' rx='4' fill='{AMBAR}'/>",
         "<text x='", c(f"{bx + 10} + [@e] / topo * {bl}"), "' y='", c(yt),
-        f"' font-size='19' font-weight='700' fill='{AMBAR}'>+", f("[@e]", "0.00"), "</text>",
-        f"<text x='{xc}' y='", c(yt), f"' font-size='17' fill='{SUAVE}' text-anchor='end' font-family='{FRASE}'>"
+        f"' font-size='{t_val}' font-weight='700' fill='{AMBAR}'>+", f("[@e]", "0.00"), "</text>",
+        f"<text x='{xc}' y='", c(yt), f"' font-size='{t_col}' fill='{SUAVE}' text-anchor='end' font-family='{FRASE}'>"
         f"<tspan font-weight='700' fill='{VERMELHO}'>", f("[@c]", "0%"), "</tspan> colados</text>")
     xr = f"{bx} + rede / topo * {bl}"
     corpo = junta(
         D(f'CONCATENATEX ( r, VAR y = ( [@k] - 1 ) * {rh:.2f} RETURN {item}, "", [@k], ASC )'),
         "<line x1='", c(xr), "' x2='", c(xr), f"' y1='2' y2='{h - 2}' stroke='{TEXTO}' stroke-opacity='.75' "
         "stroke-width='2' stroke-dasharray='6 5'/>")
-    linhas = ",\n        ".join(f"{{ {lit(k)}, {lit(rot)} }}" for k, rot in VIAS)
-    no_via = ("VAR _via = [k] RETURN CALCULATE ( {m}, FILTER ( ALL ( fato_paradas[stop_name] ), "
-              "CONTAINSSTRING ( fato_paradas[stop_name], _via ) ) )")
-    return (f'VAR vias = DATATABLE ( "k", STRING, "rot", STRING, {{\n        {linhas} }} )\n'
-            f'VAR t = FILTER ( ADDCOLUMNS ( vias, "@e", {no_via.format(m="[Ponto · espera extra]")},\n'
-            f'        "@c", {no_via.format(m="[Ponto · colados]")},\n'
-            f'        "@h", {no_via.format(m="[Ponto · horas]")} ), [@h] >= 5000 )\n'
-            f"VAR tp = TOPN ( {TOP_VIAS}, t, [@e], DESC, [k], ASC )\n"
+    rede = ("CALCULATE ( [Ponto · espera extra], REMOVEFILTERS ( fato_paradas[stop_id] ) )" if sem_ponto
+            else "[Ponto · espera extra]")
+    return (tabela_vias(sem_ponto)
+            + f"VAR tp = TOPN ( {TOP_VIAS}, t, [@e], DESC, [k], ASC )\n"
             f'VAR r = ADDCOLUMNS ( tp, "@k", {posicao("tp", "@e", "[k]")} )\n'
-            "VAR rede = [Ponto · espera extra]\n"
+            f"VAR rede = {rede}\n"
             "VAR topo = MAX ( MAXX ( tp, [@e] ), rede ) * 1.15\n"
             f"RETURN\n    IF ( COUNTROWS ( tp ) = 0, {vazio(w, h)},\n    {svg(w, h, corpo)} )")
 
@@ -1452,9 +1450,478 @@ def html_porque_leitura(w: int, h: int) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Cidade: a cena 3D e um visual proprio (powerbi/cidade); em volta dela, dois paineis HTML (numeros e card)
+# ---------------------------------------------------------------------------
+def html_cidade_num(w: int, h: int) -> str:
+    """Os quatro numeros do recorte, os mesmos da faixa do painel web (q_cnumeros)."""
+    variacao = D(junta("<tspan fill='", D("[Cor da variação]"), "'>", D("[Texto da variação]"), "</tspan>"))
+    itens = [("ESPERA EXTRA POR IDA AO PONTO",
+              D(junta("+", f("[Espera extra]", "0.00"), "<tspan font-size='26' dx='8'>min</tspan>")), variacao, AMBAR),
+             ("ESPERA MÉDIA NO PONTO",
+              D(junta(f("[Espera média]", "0.0"), "<tspan font-size='26' dx='8'>min</tspan>")),
+              D(junta(f("[Espera regular]", "0.0"), " min com intervalos iguais")), AZUL),
+             ("INTERVALOS COLADOS", f("[Colados]", "0.0%"), "menos de 1/4 do intervalo médio", VERMELHO),
+             ("CORTE SEM COLAGEM", f("[Corte sem colagem]", "0%"), "da espera extra sumiria", VERDE)]
+    partes = faixa_numeros(w, itens, 40, 100, 130, 56, h=h)
+    return f"IF ( ISBLANK ( [Intervalos] ), {vazio(w, h)},\n    {svg(w, h, junta(*partes))} )"
+
+
+# ---------------------------------------------------------------------------
+# Cidade: o card ao lado da cena. O visual da cidade poe o que foi clicado em foco_cena[chave], uma tabela
+# solta (modelo.calc_foco): so o card le esse filtro. Sem clique, a rede; com clique, o ponto, a linha (o
+# onibus), a rua ou a avenida. As regras sao as do card do painel web (painel/paginas.py, card_*):
+#   - as linhas ignoram o filtro de linha (o painel web mede pela rede inteira)
+#   - linha sem intervalo no filtro de frequencia entra com todas as frequencias e ganha *
+#   - o card da linha inteiro cai para todas as frequencias quando o filtro deixa menos de 2 dias medidos
+#   - pior e melhor dia so com 2 dias ou mais
+# ---------------------------------------------------------------------------
+FOCO = "foco_cena[chave]"
+CARD_LINHAS = 5  # linhas listadas no ponto e na rua (o painel web lista 8 e 10: aqui falta altura)
+CARD_FAIXAS = 3  # horarios no ponto e na rua (a linha mostra as 6)
+CARD_PONTOS = 3  # piores pontos da rua
+CARD_REDE = 5  # avenidas e piores pontos da rede, sem clique
+RH = 22  # altura de uma linha das listas
+DIAS_CURTOS = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+DIAS_LONGOS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+RAIO_MAX = 150  # m: o limite das linhas perto do ponto (powerbi/cidade/src/foco.js)
+TODOS_PONTOS = ('VAR todos = FILTER ( ADDCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "@e", [Ponto · mapa espera],\n'
+                '    "@v", [Ponto · volume] ), NOT ISBLANK ( [@e] ) )\n')
+FREQ = ("VAR fv = VALUES ( dim_frequencia[frequencia] )\n"
+        "VAR fsel = COUNTROWS ( fv ) = 1\n"
+        'VAR oposta = IF ( fsel && MAXX ( fv, dim_frequencia[frequencia] ) = "alta", "baixa frequência", '
+        '"alta frequência" )\n')
+
+
+def chaves(pre: str, col: str) -> str:
+    """Os ids das chaves com o prefixo (L, P, S, R ou V), numa tabela de uma coluna."""
+    return (f'SELECTCOLUMNS ( FILTER ( VALUES ( {FOCO} ), LEFT ( {FOCO}, 2 ) = "{pre}|" ), '
+            f'"{col}", MID ( {FOCO}, 3, 500 ) )')
+
+
+def tx(x, y, conteudo, tam: int = 15, cor=TEXTO, peso: int = 400, ancora: str = "start",
+       fonte: str | None = FRASE, espaco: float = 0) -> list:
+    """<text> com conteudo fixo (str) ou dinamico (D). A cor tambem pode ser D."""
+    if isinstance(cor, D):
+        abre = abre_texto(x, y, tam, "§", peso, ancora, fonte, espaco).split("§")
+        return [abre[0], cor, abre[1], conteudo, "</text>"]
+    if isinstance(conteudo, D):
+        return [abre_texto(x, y, tam, cor, peso, ancora, fonte, espaco), conteudo, "</text>"]
+    return [texto(x, y, conteudo, tam, cor, peso, ancora, fonte, espaco)] if conteudo else []
+
+
+def cabeca(olho, cor, titulo, sub) -> list:
+    """Olho (tipo do que foi clicado), titulo e linha de apoio."""
+    return (tx(0, 14, olho, 13, cor, 700, fonte=None, espaco=1.6) + tx(0, 44, titulo, 24, TEXTO, 700)
+            + tx(0, 68, sub, 14, SUAVE))
+
+
+def grade(itens: list, y0: int, cols: int, w: int, rh: int = 70, tam: int = 30, tam_nota: int = 13) -> list:
+    """Numeros em grade: (rotulo, valor, nota, cor). Valor e nota podem ser D."""
+    cw = w / cols
+    partes = []
+    for i, (rot, val, nota, cor) in enumerate(itens):
+        col, lin = i % cols, i // cols
+        x0 = round(col * cw)
+        y = y0 + lin * rh
+        x = x0 + (16 if col else 0)
+        if col:
+            partes.append(f"<line x1='{x0}' x2='{x0}' y1='{y}' y2='{y + rh - 12}' stroke='{BORDA}'/>")
+        partes += tx(x, y + 13, rot, 12, SUAVE, 700, fonte=None, espaco=1.2)
+        partes += [f"<text x='{x - 1}' y='{y + 44}' font-size='{tam}' font-weight='700' fill='{cor}'>", val, "</text>"]
+        partes += tx(x, y + 62, nota, tam_nota, SUAVE)
+    return partes
+
+
+def minutos(expr: str, sinal: bool = True, casas: str = "0.00") -> D:
+    return D(junta("+" if sinal else "", f(expr, casas), "<tspan font-size='16' dx='5'>min</tspan>"))
+
+
+def secao(y: int, titulo: str, w: int, dica="") -> list:
+    """Titulo de secao com fio embaixo; a dica (str ou D) fica a direita."""
+    return (tx(0, y, titulo, 13, SUAVE, 700, fonte=None, espaco=1.4) + tx(w, y, dica, 12, SUAVE, 400, "end")
+            + [f"<line x1='0' x2='{w}' y1='{y + 7}' y2='{y + 7}' stroke='{BORDA}'/>"])
+
+
+def barra(rotulo: D, val: str, emax: str, bx: int, bl: int, cor=AMBAR, direita: list | None = None) -> str:
+    """Uma linha de lista (y vem do CONCATENATEX): rotulo, barra pela espera extra e o valor depois dela."""
+    yt = f"y + {RH * 0.7:.1f}"
+    largura = f"DIVIDE ( {val}, {emax} ) * {bl}"
+    partes = ["<text x='0' y='", c(yt), f"' font-size='15' fill='{TEXTO}' font-family='{FRASE}'>", rotulo, "</text>",
+              f"<rect x='{bx}' y='", c(f"y + {RH / 2 - 4:.1f}"), "' width='", c(largura), "' height='10' rx='3' fill='",
+              cor, "'/>",
+              "<text x='", c(f"{bx + 6} + {largura}"), "' y='", c(yt),
+              f"' font-size='15' font-weight='700' fill='{TEXTO}'>+", f(val, "0.00"), "</text>"]
+    return junta(*partes, *(direita or []))
+
+
+def lista(t: str, y0: int, linha: str) -> D:
+    return D(f'CONCATENATEX ( {t}, VAR y = {y0} + ( [@k] - 1 ) * {RH} RETURN {linha}, "", [@k], ASC )')
+
+
+def se(cond: str, sim, nao="") -> D:
+    """IF em trecho do SVG: sim e nao sao listas de partes (ou str)."""
+    a = junta(*sim) if isinstance(sim, list) else lit(sim) if not isinstance(sim, D) else sim
+    b = junta(*nao) if isinstance(nao, list) else lit(nao) if not isinstance(nao, D) else nao
+    return D(f"IF ( {cond}, {a}, {b} )")
+
+
+def plural(n: str, um: str, varios: str) -> D:
+    return D(f'FORMAT ( {n}, "0" ) & IF ( {n} = 1, "{um}", "{varios}" )')
+
+
+# --- tabelas DAX das listas ----------------------------------------------------------------------
+def tabela_linhas(filtro: str, n: int) -> str:
+    """VARs das linhas do que foi clicado (lk), com a espera extra no recorte. Linha sem intervalo no filtro de
+    frequencia usa todas as frequencias (@t). tl: as n de maior espera extra, com @k; nl: quantas passam ali;
+    medl: quantas tem medida. Precisa de FREQ antes."""
+    return (f"VAR tl0 = CALCULATETABLE (\n"
+            '    ADDCOLUMNS ( VALUES ( dim_linha[route_id] ), "@e1", [Espera extra],\n'
+            '        "@e2", IF ( fsel, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ),\n'
+            '        "@nome", CALCULATE ( MAX ( dim_linha[route_long_name] ) ) ),\n'
+            f"    {filtro} )\n"
+            'VAR tl1 = FILTER ( ADDCOLUMNS ( tl0, "@e", IF ( ISBLANK ( [@e1] ), [@e2], [@e1] ),\n'
+            '    "@t", ISBLANK ( [@e1] ) && NOT ISBLANK ( [@e2] ) ), NOT ISBLANK ( [@e] ) )\n'
+            f"VAR tln = TOPN ( {n}, tl1, [@e], DESC, dim_linha[route_id], ASC )\n"
+            f'VAR tl = ADDCOLUMNS ( tln, "@k", {posicao("tln", "@e", "dim_linha[route_id]")} )\n'
+            "VAR emaxl = MAXX ( tl, [@e] )\n"
+            "VAR medl = COUNTROWS ( tl1 )\n"
+            "VAR temt = NOT ISEMPTY ( FILTER ( tl, [@t] ) )\n")
+
+
+def tabela_faixas(filtro: str, n: int, fsel: str = "fsel") -> str:
+    """VARs das faixas horarias das linhas, da pior para a melhor (tf, com @k). Sem intervalo no filtro de
+    frequencia, todas as frequencias (f2)."""
+    return (f"VAR tf0 = CALCULATETABLE (\n"
+            '    ADDCOLUMNS ( dim_faixa, "@e1", [Espera extra],\n'
+            f'        "@e2", IF ( {fsel}, CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_frequencia ) ) ) ),\n'
+            f"    {filtro} )\n"
+            f"VAR f2 = {fsel} && ISEMPTY ( FILTER ( tf0, NOT ISBLANK ( [@e1] ) ) )\n"
+            'VAR tf1 = FILTER ( ADDCOLUMNS ( tf0, "@e", IF ( f2, [@e2], [@e1] ) ), NOT ISBLANK ( [@e] ) )\n'
+            f"VAR tfn = TOPN ( {n}, tf1, [@e], DESC, dim_faixa[ordem], ASC )\n"
+            f'VAR tf = ADDCOLUMNS ( tfn, "@k", {posicao("tfn", "@e", "dim_faixa[ordem]")} )\n'
+            "VAR emaxf = MAXX ( tf, [@e] )\n")
+
+
+def tabela_piores(base: str, n: int) -> str:
+    """VARs dos n pontos de maior volume em base (parte de todos), com a posicao entre todos os do mapa."""
+    return (f"VAR pn = TOPN ( {n}, {base}, [@v], DESC, fato_paradas[stop_id], ASC )\n"
+            f'VAR pt = ADDCOLUMNS ( pn, "@k", {posicao("pn", "@v", "fato_paradas[stop_id]")},\n'
+            f'    "@pos", {posicao("todos", "@v", "fato_paradas[stop_id]")},\n'
+            '    "@nome", CALCULATE ( MAX ( fato_paradas[stop_name] ) ), "@c", [Ponto · colados] )\n'
+            "VAR emaxp = MAXX ( pt, [@e] )\n")
+
+
+# --- trechos do SVG ------------------------------------------------------------------------------
+def svg_linhas(y0: int) -> D:
+    """As linhas de tl: codigo (com * se usou todas as frequencias) e nome, barra da espera extra."""
+    rot = D(junta("<tspan font-weight='700'>", esc("dim_linha[route_id]"), D('IF ( [@t], "*" )'), "</tspan> ",
+                  esc(corta("[@nome]", 30))))
+    return lista("tl", y0, barra(rot, "[@e]", "emaxl", 330, 110))
+
+
+def notas_linhas(y: int, nl: str = "nl") -> D:
+    """As duas notas embaixo da lista de linhas: o * e as que ficaram sem medida."""
+    um = tx(0, y, D('"* " & UPPER ( LEFT ( oposta, 1 ) ) & MID ( oposta, 2, 50 ) & '
+                    '": sem intervalo no filtro, número com todas as frequências."'), 12, SUAVE)
+    dois = D(f'FORMAT ( {nl} - medl, "0" ) & " de " & FORMAT ( {nl}, "0" ) & '
+             '" sem intervalo medido no recorte (tipo de dia ou período)."')
+    return D(junta(se("temt", um),
+                   se(f"{nl} - medl > 0", ["<text x='0' y='", D(f"IF ( temt, {y + 16}, {y} )"),
+                                           f"' font-size='12' fill='{SUAVE}' font-family='{FRASE}'>", dois,
+                                           "</text>"])))
+
+
+def svg_faixas(y0: int, todas: bool) -> D:
+    """As faixas de tf: nome e horas; a pior em vermelho."""
+    rot = D(junta(esc("dim_faixa[faixa]"), f"<tspan font-size='13' fill='{SUAVE}' dx='6'>",
+                  esc("dim_faixa[horas]"), "</tspan>"))
+    cor = D(f'IF ( [@k] = 1, "{VERMELHO}", "{AMBAR}" )')
+    return lista("tf", y0, barra(rot, "[@e]", "emaxf", 300 if todas else 280, 140 if todas else 150, cor))
+
+
+def bloco_faixas(y: int, w: int, dica: str, sem_linha: str, todas: bool = False) -> list:
+    """Secao de horarios: lista, ou o motivo de nao ter."""
+    return (secao(y, "HORÁRIOS QUE MAIS ATRASAM", w, D(f'IF ( f2, "todas as frequências: sem intervalo no filtro", '
+                                                          f'{lit(dica)} )'))
+            + [se(sem_linha, tx(0, y + 28, "Nenhuma linha daqui tem intervalo medido no recorte dos filtros.", 14,
+                                SUAVE),
+                  [se("ISEMPTY ( tf )", tx(0, y + 28, "Sem intervalo medido nesses horários no recorte dos filtros.",
+                                           14, SUAVE), [svg_faixas(y + 8, todas)])])])
+
+
+def svg_piores(y0: int, w: int) -> D:
+    """Pontos de pt: a posicao no mapa, o nome, a barra e os colados."""
+    rot = D(junta(esc(corta("[@nome]", 30))))
+    chip = junta("<rect x='0' y='", c(f"y + {RH / 2 - 9:.1f}"), f"' width='32' height='18' rx='9' fill='{TEXTO}'/>",
+                 "<text x='16' y='", c(f"y + {RH / 2 + 4.5:.1f}"),
+                 f"' font-size='12' font-weight='700' fill='{FUNDO}' text-anchor='middle' font-family='{NUM}'>",
+                 f("[@pos]", "0"), "</text>")
+    direita = [f"<text x='{w}' y='", c(f"y + {RH * 0.7:.1f}"), f"' font-size='14' fill='{VERMELHO}' text-anchor='end'>",
+               f("[@c]", "0.0%"), "</text>"]
+    linha = barra(rot, "[@e]", "emaxp", 300, 70, AMBAR, direita)
+    linha = linha.replace("<text x='0' y='", "<text x='40' y='", 1)
+    return lista("pt", y0, junta(D(chip), D(linha)))
+
+
+# --- os quatro modos ------------------------------------------------------------------------------
+def card_tipo() -> str:
+    casos = ",\n        ".join(f'NOT ISEMPTY ( FILTER ( k, LEFT ( {FOCO}, 2 ) = "{p}|" ) ), "{t}"'
+                               for p, t in (("V", "via"), ("P", "ponto"), ("R", "rua"), ("L", "linha")))
+    return (f"VAR k = VALUES ( {FOCO} )\n"
+            f'RETURN\n    IF ( NOT ISFILTERED ( {FOCO} ), "rede",\n    SWITCH ( TRUE (),\n        {casos},\n'
+            '        "rede" ) )')
+
+
+def card_id() -> str:
+    return ('VAR pre = SWITCH ( [Cidade card · tipo], "via", "V|", "ponto", "P|", "rua", "R|", "linha", "L|" )\n'
+            f"RETURN\n    IF ( NOT ISBLANK ( pre ),\n        MINX ( FILTER ( VALUES ( {FOCO} ), LEFT ( {FOCO}, 2 ) = pre ), "
+            f"MID ( {FOCO}, 3, 500 ) ) )")
+
+
+def card_rede(w: int, h: int) -> str:
+    """Sem clique: a rede no recorte, as avenidas e os piores pontos."""
+    itens = [("ESPERA EXTRA", minutos("[Espera extra]"), "por ida ao ponto", AMBAR),
+             ("COLADOS", f("[Colados]", "0.0%"), "dos intervalos", VERMELHO),
+             ("PONTOS NO MAPA", f("[Pontos no mapa]", "#,0"), f"{HORAS_MIN_PARADA} h ou mais de serviço", TEXTO),
+             ("LINHAS MEDIDAS", f("[Linhas na rede]", "0"), "com intervalo no recorte", TEXTO)]
+    via = junta("<text x='0' y='", c(f"y + {RH * 0.7:.1f}"), f"' font-size='15' fill='{TEXTO}' font-family='{FRASE}'>",
+                esc("[rot]"), "</text>",
+                "<rect x='250' y='", c(f"y + {RH / 2 - 4:.1f}"), "' width='", c("DIVIDE ( [@e], topo ) * 160"),
+                f"' height='10' rx='3' fill='{AMBAR}'/>",
+                "<text x='", c("256 + DIVIDE ( [@e], topo ) * 160"), "' y='", c(f"y + {RH * 0.7:.1f}"),
+                f"' font-size='15' font-weight='700' fill='{TEXTO}'>+", f("[@e]", "0.00"), "</text>")
+    xr = "250 + DIVIDE ( prede, topo ) * 160"
+    corpo = (cabeca("SEM CLIQUE", SUAVE, "A rede no recorte", D("LOWER ( [Recorte] )"))
+             + grade(itens, 92, 2, w)
+             + tx(0, 250, "Clique num ponto, num ônibus ou no nome de uma rua", 15, AMBAR, 600)
+             + tx(0, 270, "para ver os detalhes aqui.", 15, AMBAR, 600)
+             + secao(300, "AVENIDAS", w, "média dos pontos · tracejado: a rede")
+             + [se("ISEMPTY ( tv )", tx(0, 330, "Nenhuma avenida com horas suficientes nos pontos.", 14, SUAVE),
+                   [D(f'CONCATENATEX ( tv, VAR y = 308 + ( [@k] - 1 ) * {RH} RETURN {via}, "", [@k], ASC )'),
+                    "<line x1='", c(xr), "' x2='", c(xr), f"' y1='310' y2='{308 + CARD_REDE * RH}' stroke='{TEXTO}' "
+                    "stroke-opacity='.7' stroke-width='1.5' stroke-dasharray='4 4'/>"])]
+             + secao(444, "PIORES PONTOS", w, "o número é o do mapa · colados à direita")
+             + [se("ISEMPTY ( pt )", tx(0, 474, "Nenhum ponto no mapa com os filtros de agora.", 14, SUAVE),
+                   [svg_piores(452, w)])]
+             + tx(0, h - 26, D('"Pontos: últimas 4 semanas, espera extra média de +" & FORMAT ( prede, "0.00" ) & " min."'),
+                  12, SUAVE)
+             + tx(0, h - 10, "Linhas e horários seguem os filtros da página.", 12, SUAVE))
+    return (tabela_vias()
+            + f"VAR tvn = TOPN ( {CARD_REDE}, t, [@e], DESC, [k], ASC )\n"
+            + f'VAR tv = ADDCOLUMNS ( tvn, "@k", {posicao("tvn", "@e", "[k]")} )\n'
+            + "VAR prede = [Ponto · espera extra rede]\n"
+            + "VAR topo = MAX ( MAXX ( tv, [@e] ), prede ) * 1.1\n"
+            + TODOS_PONTOS + tabela_piores("todos", CARD_REDE)
+            + "RETURN\n    " + junta(*corpo))
+
+
+def card_ponto(w: int, h: int) -> str:
+    """O ponto clicado: numeros, tipo de dia, linhas que passam e horarios das linhas."""
+    um = "fato_paradas[stop_id] = sid"
+    itens = [("ESPERA EXTRA", minutos("e"), D('"a rede: +" & FORMAT ( [Ponto · espera extra rede], "0.00" )'), AMBAR),
+             ("ESPERA MÉDIA", minutos("rg + e", False, "0.0"),
+              D('FORMAT ( rg, "0.0" ) & " com intervalos iguais"'), AZUL),
+             ("COLADOS", f("cl", "0.0%"), "dos intervalos", VERMELHO),
+             ("LINHAS", f("ndb", "0"), "no ponto", TEXTO)]
+    sub = D('FORMAT ( pos, "0" ) & "º de " & FORMAT ( COUNTROWS ( todos ), "#,0" ) & " pontos no peso da espera extra · "'
+            ' & FORMAT ( hr, "#,0" ) & " h de serviço"')
+    tipo = barra(D(esc("dim_tipo_dia[tipo]")), "[@e]", "emaxt", 280, 150)
+    sem_linha = tx(0, 380, D(f'"O banco conta " & FORMAT ( ndb, "0" ) & IF ( ndb = 1, " linha", " linhas" ) & '
+                             f'" aqui, mas nenhum traçado passa a até {RAIO_MAX} m do ponto."'), 14, SUAVE)
+    corpo = (cabeca("PONTO", AMBAR, D(esc(corta("nome", 38))), sub)
+             + grade(itens, 92, 2, w)
+             + secao(252, "POR TIPO DE DIA", w, "todos os tipos, mesmo com o filtro")
+             + [lista("tt", 260, tipo)]
+             + secao(350, "LINHAS QUE PASSAM AQUI", w,
+                     D(f'IF ( nl > {CARD_LINHAS}, "as {CARD_LINHAS} de maior espera extra de " & nl & " com traçado perto", '
+                       '"com traçado perto do ponto" )'))
+             + [se("nl = 0", sem_linha,
+                   [se("ISEMPTY ( tl )", tx(0, 380, "Nenhuma delas tem intervalo medido no recorte dos filtros.", 14,
+                                            SUAVE), [svg_linhas(358), notas_linhas(484)])])]
+             + bloco_faixas(526, w, "das linhas daqui, não do ponto", "ISEMPTY ( tl )")
+             + tx(0, h - 6, "Números do ponto: últimas 4 semanas, não seguem o período.", 12, SUAVE))
+    fora = tx(0, 110, "Este ponto não está no mapa com os filtros de agora.", 16, SUAVE)
+    return ("VAR sid = [Cidade card · id]\n"
+            + TODOS_PONTOS
+            + f"VAR e = CALCULATE ( [Ponto · mapa espera], {um} )\n"
+            f"VAR v = CALCULATE ( [Ponto · volume], {um} )\n"
+            "VAR pos = COUNTROWS ( FILTER ( todos, [@v] > v || ( [@v] = v && fato_paradas[stop_id] < sid ) ) ) + 1\n"
+            f"VAR nome = CALCULATE ( MAX ( fato_paradas[stop_name] ), {um} )\n"
+            f"VAR hr = CALCULATE ( [Ponto · horas], {um} )\n"
+            f"VAR rg = CALCULATE ( [Ponto · espera regular], {um} )\n"
+            f"VAR cl = CALCULATE ( [Ponto · colados], {um} )\n"
+            f"VAR nb = CALCULATE ( [Ponto · linhas], {um} )\n"
+            f"VAR lk = {chaves('L', 'r')}\n"
+            "VAR nl = COUNTROWS ( lk )\n"
+            "VAR ndb = IF ( nb > 0, nb, nl )\n"
+            + FREQ
+            + "VAR tt0 = CALCULATETABLE ( ADDCOLUMNS ( ALL ( dim_tipo_dia ), \"@e\", [Ponto · espera extra] ),\n"
+            f"    REMOVEFILTERS ( dim_tipo_dia ), {um} )\n"
+            'VAR tt1 = FILTER ( tt0, NOT ISBLANK ( [@e] ) )\n'
+            'VAR tt = ADDCOLUMNS ( tt1, "@k", VAR o = dim_tipo_dia[ordem] RETURN '
+            "COUNTROWS ( FILTER ( tt1, dim_tipo_dia[ordem] <= o ) ) )\n"
+            "VAR emaxt = MAXX ( tt, [@e] )\n"
+            + tabela_linhas("REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] )", CARD_LINHAS)
+            + tabela_faixas("REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] )", CARD_FAIXAS)
+            + "RETURN\n    IF ( ISBLANK ( e ),\n        "
+            + junta(*cabeca("PONTO", AMBAR, "Ponto fora do mapa", ""), *fora)
+            + ",\n        " + junta(*corpo) + " )")
+
+
+def card_linha(w: int, h: int) -> str:
+    """A linha do onibus clicado: numeros na rede, as 6 faixas, os 7 dias e a previsao."""
+    fl = ("REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ),\n"
+          "        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv )")
+    fr = ("REMOVEFILTERS ( dim_linha ), REMOVEFILTERS ( dim_frequencia ),\n"
+          "        FILTER ( ALL ( dim_frequencia[frequencia] ), cai || dim_frequencia[frequencia] IN fv )")
+    itens = [("ESPERA EXTRA", minutos("e"), D('"a rede: +" & FORMAT ( erede, "0.00" )'), AMBAR),
+             ("ESPERA MÉDIA", minutos("em", False, "0.0"), D('FORMAT ( rg, "0.0" ) & " com intervalos iguais"'), AZUL),
+             ("COLADOS", f("cl", "0.0%"), "dos intervalos", VERMELHO),
+             ("COMBOIOS", f("cb", "0%"), "3º ônibus em diante", TEXTO),
+             ("DA REDE", f("parte", "0.0%"), "da espera extra", AMBAR)]
+    curto = "SWITCH ( {}, " + ", ".join(f'{i}, "{d}"' for i, d in enumerate(DIAS_CURTOS[:-1], 1)) + f', "{DIAS_CURTOS[-1]}" )'
+    longo = "SWITCH ( {}, " + ", ".join(f'{i}, "{d}"' for i, d in enumerate(DIAS_LONGOS[:-1], 1)) + f', "{DIAS_LONGOS[-1]}" )'
+    cw = w / 7
+    cel = junta("<rect x='", c(f"( [Value] - 1 ) * {cw:.2f}"), "' y='442' width='", f"{cw - 4:.1f}",
+                "' height='30' rx='5' fill='", D(f'IF ( ISBLANK ( [@e] ), "{PAINEL2}", {cor_escala("[@e]")} )'),
+                f"' stroke='{BORDA}'/>",
+                "<text x='", c(f"( [Value] - 1 ) * {cw:.2f} + {(cw - 4) / 2:.1f}"), "' y='462' font-size='14' "
+                "font-weight='700' text-anchor='middle' fill='", D(f"{letra_escala('[@e]')}"), "'>",
+                D('IF ( ISBLANK ( [@e] ), "", FORMAT ( [@e], "0.00" ) )'), "</text>")
+    dias = ([texto(round((i + 0.5) * cw - 2), 434, d, 13, SUAVE, 700, "middle") for i, d in enumerate(DIAS_CURTOS)]
+            + [D(f'CONCATENATEX ( td, {cel}, "" )')])
+    nota_dias = D('IF ( nd >= 2, "Pior: " & ' + curto.format("dpior") + ' & ", +" & FORMAT ( epior, "0.00" ) & '
+                  '" min · melhor: " & ' + curto.format("dmelhor") + ' & ", +" & FORMAT ( emelhor, "0.00" ) & " min.", '
+                  '"Só " & ' + curto.format("dpior") + ' & " tem intervalo medido no recorte: +" & FORMAT ( epior, "0.00" ) '
+                  '& " min." )')
+    branco = D('IF ( COUNTROWS ( VALUES ( dim_tipo_dia[tipo_dia] ) ) < 3, '
+               '"Dia em branco: fora do filtro de tipo de dia ou sem intervalo medido.", '
+               '"Dia em branco: sem intervalo medido no recorte." )')
+    prev = [se("al > 0", tx(0, 560, D('"No teste do modelo (fase 5), " & FORMAT ( al, "#,0" ) & " alertas nesta linha;"'),
+                            14, TEXTO) + tx(0, 578, D('FORMAT ( DIVIDE ( ac, al ), "0%" ) & " chegaram colados de fato."'),
+                                            14, TEXTO),
+                tx(0, 560, "Sem alerta do modelo nesta linha no teste (fase 5).", 14, SUAVE))]
+    corpo = (grade(itens, 92, 3, w, tam=28, tam_nota=12)
+             + secao(252, "HORÁRIOS QUE MAIS ATRASAM", w, D('IF ( f2, "todas as frequências: sem intervalo no filtro", '
+                                                            '"da pior faixa para a melhor" )'))
+             + [svg_faixas(260, True)]
+             + secao(412, "DIAS QUE MAIS ATRASAM", w, "espera extra por dia da semana")
+             + [se("nd > 0", dias + tx(0, 494, nota_dias, 13, SUAVE) + [se("nd < 7", tx(0, 512, branco, 13, SUAVE))],
+                   tx(0, 460, "Sem intervalo medido por dia no recorte.", 14, SUAVE))]
+             + secao(540, "PREVISÃO DE COLADOS", w) + prev)
+    aviso = (tx(0, 96, D('"Linha de " & oposta & ": " & IF ( d1 = 1, "só " & ' + longo.format("dia1")
+                         + ' & " teve trecho no filtro de frequência", "sem intervalo no filtro de frequência" ) & "."'),
+                13, AMBAR, 600)
+             + tx(0, 112, "Números com todas as frequências.", 13, AMBAR, 600))
+    titulo = D(junta(f"<tspan fill='{AMBAR}'>", esc("rid"), "</tspan> ", esc(corta("nome", 30))))
+    sub = D('FORMAT ( pos, "0" ) & "ª de " & FORMAT ( nr, "0" ) & " linhas no peso da espera extra da rede"')
+    mede = "VAR d = [Value] RETURN CALCULATE ( [Espera extra], {}, dim_data[dia_semana_ordem] = d )"
+    return ("VAR rid = [Cidade card · id]\n"
+            + FREQ
+            + "VAR nome = LOOKUPVALUE ( dim_linha[route_long_name], dim_linha[route_id], rid )\n"
+            f"VAR td1 = FILTER ( ADDCOLUMNS ( GENERATESERIES ( 1, 7 ), \"@e\",\n"
+            f"    {mede.format('REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid')} ), NOT ISBLANK ( [@e] ) )\n"
+            "VAR d1 = COUNTROWS ( td1 )\n"
+            "VAR dia1 = MINX ( td1, [Value] )\n"
+            "VAR existe2 = NOT ISBLANK ( CALCULATE ( [Espera extra], REMOVEFILTERS ( dim_linha ), "
+            "dim_linha[route_id] = rid, REMOVEFILTERS ( dim_frequencia ) ) )\n"
+            "VAR cai = fsel && d1 < 2 && existe2\n"
+            f"VAR e = CALCULATE ( [Espera extra], {fl} )\n"
+            f"VAR em = CALCULATE ( [Espera média], {fl} )\n"
+            f"VAR rg = CALCULATE ( [Espera regular], {fl} )\n"
+            f"VAR cl = CALCULATE ( [Colados], {fl} )\n"
+            f"VAR cb = CALCULATE ( [Colados atrás de colado %], {fl} )\n"
+            f"VAR parte = CALCULATE ( [Parte da espera extra], {fl} )\n"
+            f"VAR pos = CALCULATE ( [Posição], {fl} )\n"
+            f"VAR nr = CALCULATE ( [Linhas na rede], {fl} )\n"
+            f"VAR erede = CALCULATE ( [Espera extra], {fr} )\n"
+            f"VAR td = ADDCOLUMNS ( GENERATESERIES ( 1, 7 ), \"@e\", {mede.format(fl)} )\n"
+            "VAR tdn = FILTER ( td, NOT ISBLANK ( [@e] ) )\n"
+            "VAR nd = COUNTROWS ( tdn )\n"
+            "VAR dpior = MAXX ( TOPN ( 1, tdn, [@e], DESC, [Value], ASC ), [Value] )\n"
+            "VAR epior = MAXX ( tdn, [@e] )\n"
+            "VAR dmelhor = MAXX ( TOPN ( 1, tdn, [@e], ASC, [Value], ASC ), [Value] )\n"
+            "VAR emelhor = MINX ( tdn, [@e] )\n"
+            + tabela_faixas(fl, len(FAIXAS), "fsel && NOT cai")
+            + "VAR al = CALCULATE ( [Alertas], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid )\n"
+            "VAR ac = CALCULATE ( [Acertos], REMOVEFILTERS ( dim_linha ), dim_linha[route_id] = rid )\n"
+            "RETURN\n    "
+            + junta(*cabeca("LINHA", AMBAR, titulo, D('IF ( ISBLANK ( e ), "", ' + sub + " )")),
+                    se("ISBLANK ( e )",
+                       tx(0, 100, "Sem intervalo medido no recorte dos filtros (período ou tipo de dia).", 15, SUAVE),
+                       [se("cai", aviso), "<g transform='translate(0,", D('IF ( cai, 36, 0 )'), ")'>", *corpo, "</g>"])))
+
+
+def card_rua(w: int, h: int) -> str:
+    """A rua ou a avenida: numeros dos pontos com o nome dela, linhas que andam nela, piores pontos e horarios."""
+    filtro_s = "TREATAS ( sk, fato_paradas[stop_id] )"
+    itens = [("ESPERA EXTRA", minutos("es"), D('"média dos pontos · a rede: +" & FORMAT ( [Ponto · espera extra], "0.00" )'),
+              AMBAR),
+             ("COLADOS", f("cs", "0.0%"), "nos pontos dela", VERMELHO),
+             ("HORAS", f("hs", "#,0"), "de serviço nos pontos", TEXTO),
+             ("LINHAS", f("nl", "0"), "andam nela", TEXTO)]
+    via = "SWITCH ( cid, " + ", ".join(f"{lit(k)}, {lit(r)}" for k, r in VIAS) + ", cid )"
+    sub = D(junta(plural("nl", " linha passa nela", " linhas passam nela"),
+                  se("np > 0", [" · ", plural("np", " ponto com o nome dela", " pontos com o nome dela")])))
+    sem_ponto = tx(0, 120, "Nenhum ponto do banco tem o nome desta rua: aqui só as linhas.", 15, SUAVE)
+    corpo = (cabeca(D('IF ( tipo = "via", "AVENIDA", "RUA" )'), AZUL, D(esc(corta("titulo", 38))), sub)
+             + [se("np > 0", grade(itens, 92, 2, w), sem_ponto)]
+             + secao(252, "LINHAS QUE PASSAM NELA", w,
+                     D(f'IF ( nl > {CARD_LINHAS}, "as {CARD_LINHAS} de maior espera extra de " & nl, '
+                       '"no traçado da BHTrans" )'))
+             + [se("nl = 0", tx(0, 282, "Nenhuma linha anda nela por 250 m ou mais.", 14, SUAVE),
+                   [se("ISEMPTY ( tl )", tx(0, 282, "Nenhuma delas tem intervalo medido no recorte dos filtros.", 14,
+                                            SUAVE), [svg_linhas(260), notas_linhas(386)])])]
+             + secao(428, "PIORES PONTOS DELA", w, "o número é o do mapa · colados à direita")
+             + [se("ISEMPTY ( pt )", tx(0, 458, "Nenhum ponto dela está no mapa com os filtros de agora.", 14, SUAVE),
+                   [svg_piores(436, w)])]
+             + bloco_faixas(528, w, "das linhas desta rua", "ISEMPTY ( tl )")
+             + tx(0, h - 6, "Pontos: últimas 4 semanas, não seguem o período.", 12, SUAVE))
+    return ("VAR tipo = [Cidade card · tipo]\n"
+            "VAR cid = [Cidade card · id]\n"  # 'id' nao vale como nome de VAR no DAX
+            f'VAR titulo = IF ( tipo = "via", {via}, cid )\n'
+            f"VAR lk = {chaves('L', 'r')}\n"
+            f"VAR sk = {chaves('S', 's')}\n"
+            "VAR nl = COUNTROWS ( lk )\n"
+            f'VAR np = COUNTROWS ( CALCULATETABLE ( FILTER ( VALUES ( fato_paradas[stop_id] ), [Ponto · horas] > 0 ), '
+            f"{filtro_s} ) )\n"
+            f"VAR es = CALCULATE ( [Ponto · espera extra], {filtro_s} )\n"
+            f"VAR cs = CALCULATE ( [Ponto · colados], {filtro_s} )\n"
+            f"VAR hs = CALCULATE ( [Ponto · horas], {filtro_s} )\n"
+            + FREQ
+            + TODOS_PONTOS
+            + tabela_piores("FILTER ( todos, fato_paradas[stop_id] IN sk )", CARD_PONTOS)
+            + tabela_linhas("REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] )", CARD_LINHAS)
+            + tabela_faixas("REMOVEFILTERS ( dim_linha ), TREATAS ( lk, dim_linha[route_id] )", CARD_FAIXAS)
+            + "RETURN\n    " + junta(*corpo))
+
+
+def html_cidade_card(w: int, h: int) -> str:
+    """O card: escolhe o modo pelo tipo das chaves de foco_cena (avenida > ponto > rua > linha > rede)."""
+    return ("VAR tipo = [Cidade card · tipo]\n"
+            'VAR corpo = SWITCH ( tipo, "ponto", [Cidade card · ponto], "linha", [Cidade card · linha],\n'
+            '    "rua", [Cidade card · rua], "via", [Cidade card · rua], [Cidade card · rede] )\n'
+            f"RETURN\n    {svg(w, h, 'corpo')}")
+
+
+# (nome, funcao(w, h) ou funcao(), doc): medidas ocultas que o card usa, no tamanho do miolo do painel c_card
+CARD_MEDIDAS = [
+    ("Cidade card · tipo", card_tipo, "O que o filtro da cena escolheu: rede, ponto, linha, rua ou via."),
+    ("Cidade card · id", card_id, "O id do que foi escolhido (ponto, linha, rotulo da rua ou chave da avenida)."),
+    ("Cidade card · rede", card_rede, "Corpo do card sem clique: a rede, as avenidas e os piores pontos."),
+    ("Cidade card · ponto", card_ponto, "Corpo do card do ponto clicado."),
+    ("Cidade card · linha", card_linha, "Corpo do card da linha (onibus clicado)."),
+    ("Cidade card · rua", card_rua, "Corpo do card da rua ou da avenida."),
+]
+
+
+# ---------------------------------------------------------------------------
 # Registro: (pagina, painel) -> (medida, funcao, doc). O relatorio poe o visual na area do painel.
 # ---------------------------------------------------------------------------
 PAINEIS = {
+    ("cidade", "c_num"): ("HTML cidade números", html_cidade_num, "Espera extra, espera media, colados e corte do recorte."),
+    ("cidade", "c_card"): ("HTML cidade card", html_cidade_card,
+                           "Card da cena: a rede, ou o ponto, a linha, a rua ou a avenida clicada (filtro de foco_cena)."),
     ("visao", "hero"): ("HTML capa", html_capa, "Capa da visao geral: espera extra, frase, variacao e ilustracao."),
     ("visao", "numeros"): ("HTML números", html_numeros, "Azulejos com o tamanho da medicao."),
     ("visao", "dia"): ("HTML dia a dia", html_dia, "Espera extra por dia, media do periodo e eventos numerados."),
@@ -1527,4 +1994,8 @@ def medidas_html() -> list[tuple]:
                                  f"<div style='width:100%;height:100%;overflow:hidden;{estilo}'>")
                     .replace("<div style='width:100%;height:100%'>", f"<div style='width:100%;height:100%;{estilo}'>"))
         saida.append((nome, expr, None, "HTML", doc, {}))
+    _, _, w, h = area_html(POR_CHAVE["cidade"].p("c_card"))
+    for nome, fn, doc in CARD_MEDIDAS:
+        expr = fn(w, h) if fn.__code__.co_argcount else fn()
+        saida.append((nome, expr, None, "Cidade", doc, {"oculta": True}))
     return saida

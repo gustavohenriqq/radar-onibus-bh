@@ -1,0 +1,95 @@
+// Paleta do relatorio (modelo.py). A cena traz o proprio estilo (cena.js): aqui so a casca do visual.
+@fundo: #0A0E1C;
+@painel: #111729;
+@borda: #2A3456;
+@texto: #F4F6FB;
+@suave: #C9D0E4;
+@ambar: #FFB347;
+
+@num: "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+@txt: "Segoe UI", sans-serif;
+
+.cidade {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    font-family: @txt;
+    color: @texto;
+    overflow: hidden;
+}
+
+// a cena ocupa o visual inteiro: no relatorio ele fica no miolo do painel, abaixo do titulo da arte
+.palco {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 14px;
+    overflow: hidden;
+    background: @fundo;
+    isolation: isolate; // as etiquetas da cena usam z-index alto: ficam presas aqui dentro
+}
+
+.vazio {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    padding: 0 24px;
+    text-align: center;
+    font-size: 18px;
+    color: @suave;
+    pointer-events: none;
+}
+.cidade.sem-dados .vazio { display: flex; }
+
+// Modo foco: sem a arte por baixo, o visual desenha a moldura e o titulo do painel
+.titulo-foco { display: none; }
+.cidade.foco {
+    background: linear-gradient(180deg, mix(@ambar, @painel, 8%), @painel 110px);
+    border: 1px solid fade(@ambar, 22%);
+    border-radius: 24px;
+    box-sizing: border-box;
+    .titulo-foco { display: block; }
+    .palco, .vazio { left: 14px; top: 92px; right: 14px; bottom: 14px; }
+}
+.tf-num {
+    position: absolute;
+    left: 24px;
+    top: 16px;
+    font-family: @num;
+    font-size: 68px;
+    font-weight: 700;
+    line-height: .85;
+    letter-spacing: -.03em;
+    color: transparent;
+    -webkit-text-stroke: 1.4px @ambar;
+    opacity: .9;
+}
+.tf-olho {
+    position: absolute;
+    left: 96px;
+    top: 18px;
+    color: @ambar;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: .16em;
+}
+.tf-tit {
+    position: absolute;
+    left: 96px;
+    top: 38px;
+    color: @texto;
+    font-family: @num;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+}

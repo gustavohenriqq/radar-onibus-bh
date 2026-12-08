@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cidade 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0A0E1C; overflow: hidden; }
+  #cena { position: absolute; inset: 0; border-radius: 14px; }
+</style>
+</head>
+<body>
+<div id="cena"></div>
+<script src="geo.js"></script>
+<script src="cena.js"></script>
+<script>
+// Componente do Streamlit sem biblioteca: o protocolo e so troca de mensagens com a pagina de fora.
+(function () {
+  var cena = null, altura = 0;
+  function envia(tipo, corpo) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: tipo }, corpo || {}), "*");
+  }
+  function avisa(tipo, id) {
+    envia("streamlit:setComponentValue", { value: { tipo: tipo, id: id, t: Date.now() }, dataType: "json" });
+  }
+  window.addEventListener("message", function (e) {
+    if (!e.data || e.data.type !== "streamlit:render") { return; }
+    var a = e.data.args || {};
+    if (!cena) {
+      cena = RadarCidade.criar(document.getElementById("cena"), {
+        geo: RADAR_GEO, cores: a.cores,
+        // valor: {tipo: via | ponto | linha | rua | null, id, t}. O instante vai junto: escolher, limpar e
+        // escolher o mesmo de novo sao cliques diferentes.
+        aoSelecionar: function (k) { avisa(k ? "via" : null, k || null); },
+        aoClicar: avisa
+      });
+    }
+    window.radarCena = cena;  // para medir pelo console: radarCena.medir(60)
+    var h = window.innerWidth < 600 ? Math.min(a.altura || 620, 470) : (a.altura || 620);
+    if (h !== altura) { altura = h; envia("streamlit:setFrameHeight", { height: h }); }
+    cena.dados(a.dados || {});
+  });
+  envia("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script>
+</body>
+</html>
