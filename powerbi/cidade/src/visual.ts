@@ -2,17 +2,24 @@
  * Cidade em 3D (radar-onibus-bh).
  *
  * Casca fina em volta da cena do painel web (cena.js e geo.js, copias de painel/cidade feitas pelo
- * empacotar.ps1): converte o dataView no contrato de cena.dados() e leva o clique numa avenida para
- * a pagina, como filtro em fato_paradas[stop_id] (applyJsonFilter). Limpar a avenida tira o filtro.
- * Nenhuma conta aqui: espera extra, colados, cor, avenidas do ponto e o resumo chegam prontos por
- * medida. O visual so ordena pelo volume para numerar os dez primeiros e formata em pt-BR.
+ * empacotar.ps1): converte o dataView no contrato de cena.dados() e leva o clique para o card ao lado.
+ * O clique num ponto, onibus, rua ou avenida vira um filtro em foco_cena[chave], uma tabela solta do
+ * modelo (sem relacao): so o card da pagina le esse filtro. As chaves:
+ *   L|linha   linhas do que foi clicado (a do onibus, as que passam no ponto ou na rua)
+ *   P|ponto   o ponto clicado
+ *   S|ponto   os pontos da rua ou da avenida
+ *   R|rua     a rua clicada (rotulo do geo.js)
+ *   V|chave   a avenida escolhida na etiqueta
+ * Linhas do ponto e pontos da rua seguem as regras do painel web (foco.js). Nenhuma conta de espera
+ * aqui: os numeros chegam prontos por medida; o visual so ordena pelo volume para numerar os dez primeiros.
  */
 "use strict";
 
 import powerbi from "powerbi-visuals-api";
 import "./../style/visual.less";
 import * as RadarCidade from "./cena.js";
-import { Cena, DadosCena, OpcoesCena, PontoCena, ViaCena } from "./cena.js";
+import { Cena, DadosCena, FocoCena, OpcoesCena, PontoCena, ViaCena } from "./cena.js";
+import * as Foco from "./foco.js";
 import RADAR_GEO from "./geo.js";
 
 import VisualConstructorOptions = powerbi.extensibility.visual.VisualConstructorOptions;
@@ -29,15 +36,24 @@ const BASE_W = 1152;
 // saem 1,4 vez maiores que no painel web. Se o host entregar o visual ja reduzido (viewport em pixels
 // de tela), o aumento encolhe junto e nunca fica abaixo do tamanho normal da cena.
 const ESCALA_LETRA = 1.4;
-const ESPERA_FILTRO = 380; // ms parado antes de filtrar (trocar de avenida rapido nao dispara uma consulta por clique)
+const ESPERA_FILTRO = 380; // ms parado antes de filtrar (clicar rapido em varias coisas nao dispara uma consulta por clique)
 const TOP_PINOS = 10; // pontos numerados na cena: os de maior volume
+const ALVO = { table: "foco_cena", column: "chave" }; // tabela solta do modelo (modelo.py, CALCULADAS)
 
 interface Lido {
     dados: DadosCena;
-    vias: Map<string, string[]>; // chave da avenida -> stop_id dos pontos dela, no dado atual
+    nomes: { id: string; nome: string }[]; // todos os pontos com servico no recorte (a rua conta os fora do mapa)
     assinatura: string;
 }
 
+// O que esta escolhido: as chaves do filtro, o foco da cena e a avenida em destaque
+interface Escolha {
+    chaves: string[];
+    foco: FocoCena | null;
+    via: string | null;
+}
+
+const NADA: Escolha = { chaves: [], foco: null, via: null };
 const fmt1 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function num(v: unknown): number | null {
@@ -53,7 +69,6 @@ function el(tag: string, classe?: string, texto?: string): HTMLElement {
     return e;
 }
 
-// Conjunto de ids em texto, para comparar o filtro do host com os pontos de uma avenida
 function chave(ids: string[]): string {
     return ids.slice().sort().join("\u0001");
 }
@@ -79,26 +94,32 @@ function lerResumo(texto: string): Pick<DadosCena, "rede" | "vias" | "escala"> {
     return { rede: pontos !== null && extra !== null ? { pontos, extra, janela: p[2] || "" } : null, vias, escala };
 }
 
+// Chaves do filtro de volta em escolha (relatorio reaberto, ou o host trocou o filtro)
+function dasChaves(chaves: string[]): Escolha {
+    const de = (pre: string) => chaves.filter(c => c.startsWith(pre)).map(c => c.slice(2));
+    const linhas = de("L|"), pontos = de("S|"), p = de("P|"), r = de("R|"), v = de("V|");
+    if (v.length) return { chaves, foco: null, via: v[0] };
+    if (p.length) return { chaves, foco: { tipo: "ponto", id: p[0], linhas, pontos: [] }, via: null };
+    if (r.length) return { chaves, foco: { tipo: "rua", id: r[0], linhas, pontos }, via: null };
+    if (linhas.length) return { chaves, foco: { tipo: "linha", id: linhas[0], linhas: [linhas[0]], pontos: [] }, via: null };
+    return NADA;
+}
+
 export class Visual implements IVisual {
     private host: IVisualHost;
     private events: IVisualEventService;
-    private elemento: HTMLElement;
     private raiz: HTMLElement;
     private opcoes: OpcoesCena;
     private cena: Cena;
 
-    private alvo = { table: "fato_paradas", column: "stop_id" };
-    private vias: Map<string, string[]> | null = null; // null ate chegar o primeiro dado
-    private assinatura = "";
-    private sel: string | null = null; // avenida em destaque na cena
-    private filtroAtual: string | null = null; // o que esta aplicado no host (chave dos ids) ou null
-    private pedido: string | null = null; // ultimo filtro reenviado ao host por mudanca nos pontos da avenida
+    private lido: Lido | null = null; // null ate chegar o primeiro dado
+    private escolha: Escolha = NADA;
+    private aplicado = ""; // chave das chaves que estao no host ("" = sem filtro)
     private timerFiltro: number | undefined;
 
     constructor(options: VisualConstructorOptions) {
         this.host = options.host;
         this.events = options.host.eventService;
-        this.elemento = options.element;
 
         const raiz = el("div", "cidade");
         this.raiz = raiz;
@@ -115,7 +136,8 @@ export class Visual implements IVisual {
             geo: RADAR_GEO,
             rodaLivre: true,
             escala: ESCALA_LETRA,
-            aoSelecionar: (k, ids) => this.escolheu(k, ids),
+            aoSelecionar: (k) => this.escolher(this.daVia(k)),
+            aoClicar: (tipo, id) => this.escolher(this.doClique(tipo, id)),
         };
         this.cena = RadarCidade.criar(palco, this.opcoes);
     }
@@ -134,19 +156,23 @@ export class Visual implements IVisual {
 
             // dataView vazio (troca de pagina, consulta em andamento) nao esvazia a cena: fica o ultimo dado
             const lido = this.ler(options.dataViews && options.dataViews[0]);
-            const mudou = lido !== null && lido.assinatura !== this.assinatura;
+            const mudou = lido !== null && (!this.lido || lido.assinatura !== this.lido.assinatura);
             if (lido) {
-                this.vias = lido.vias;
-                this.assinatura = lido.assinatura;
+                this.lido = lido;
                 this.raiz.classList.toggle("sem-dados", lido.dados.pontos.length === 0);
             }
 
-            let escolhida = this.sel;
             // com clique esperando para virar filtro, vale a escolha da cena, nao o filtro antigo do host
-            if (this.vias && this.timerFiltro === undefined) escolhida = this.conciliar(options.jsonFilters as any[]);
-            if (mudou) this.cena.dados({ ...lido.dados, sel: escolhida });
-            else if (escolhida !== this.sel) this.cena.selecionar(escolhida);
-            this.sel = escolhida;
+            let trocou = false;
+            if (this.timerFiltro === undefined) {
+                const doHost = this.chavesDoHost(options.jsonFilters as any[]);
+                this.aplicado = chave(doHost);
+                if (this.aplicado !== chave(this.escolha.chaves)) {
+                    this.escolha = dasChaves(doHost);
+                    trocou = true;
+                }
+            }
+            if (this.lido && (mudou || trocou)) this.mostrar();
             this.events.renderingFinished(options);
         } catch (erro) {
             this.events.renderingFailed(options, String(erro));
@@ -157,9 +183,6 @@ export class Visual implements IVisual {
     private ler(dv: DataView | undefined): Lido | null {
         const cat = dv && dv.categorical && dv.categorical.categories && dv.categorical.categories[0];
         if (!cat || !cat.values || !cat.values.length) return null;
-        const qn = cat.source.queryName || "";
-        const ponto = qn.indexOf(".");
-        if (ponto > 0) this.alvo = { table: qn.slice(0, ponto), column: qn.slice(ponto + 1) };
         const cols: Record<string, powerbi.PrimitiveValue[]> = {};
         for (const v of dv.categorical.values || []) {
             const roles = v.source.roles || {};
@@ -171,10 +194,13 @@ export class Visual implements IVisual {
         let resumo = "";
         const pontos: PontoCena[] = [];
         const volume: (number | null)[] = [];
+        const nomes: { id: string; nome: string }[] = [];
         for (let i = 0; i < cat.values.length; i++) {
             const id = cat.values[i];
             if (id === null || id === undefined) continue;
             if (!resumo && pega("resumo", i)) resumo = String(pega("resumo", i));
+            const rotulo = pega("rotulo", i);
+            if (rotulo !== null && rotulo !== undefined && rotulo !== "") nomes.push({ id: String(id), nome: String(rotulo) });
             const lat = num(pega("lat", i));
             const lon = num(pega("lon", i));
             const extra = num(pega("extra", i));
@@ -197,78 +223,86 @@ export class Visual implements IVisual {
 
         const { rede, vias, escala } = lerResumo(resumo);
         // o ponto so fica nas avenidas que o resumo traz (as que passam no corte de horas)
-        const idsDaVia = new Map<string, string[]>();
-        for (const v of vias) idsDaVia.set(v.k, []);
-        for (const p of pontos) {
-            p.vias = p.vias.filter(k => idsDaVia.has(k));
-            for (const k of p.vias) idsDaVia.get(k).push(p.id);
-        }
-        idsDaVia.forEach((ids, k) => { if (!ids.length) idsDaVia.delete(k); });
+        const temVia = new Set(vias.map(v => v.k));
+        for (const p of pontos) p.vias = p.vias.filter(k => temVia.has(k));
 
-        const assinatura = resumo + "#" + pontos.map(p =>
+        const assinatura = resumo + "#" + nomes.length + "#" + pontos.map(p =>
             [p.id, p.extra, p.colados, p.horas, p.linhas, p.cor, p.pos, p.vias.join(",")].join(":")).join(";");
-        return { dados: { pontos, vias, rede, escala }, vias: idsDaVia, assinatura };
+        return { dados: { pontos, vias, rede, escala }, nomes, assinatura };
     }
 
-    // Avenida que o filtro guardado no host representa. Acerta o host se ela saiu do recorte ou se os
-    // pontos dela mudaram (tipo de dia e frequencia mudam quem tem 25 h).
-    private conciliar(filtros: any[]): string | null {
-        let ids: string[] | null = null;
+    private chavesDoHost(filtros: any[]): string[] {
         for (const f of filtros || []) {
-            if (f && f.target && f.target.column === this.alvo.column && Array.isArray(f.values) && f.values.length) {
-                ids = f.values.map((v: unknown) => String(v));
+            if (f && f.target && f.target.table === ALVO.table && f.target.column === ALVO.column
+                && Array.isArray(f.values) && f.values.length) {
+                return f.values.map((v: unknown) => String(v));
             }
         }
-        this.filtroAtual = ids ? chave(ids) : null;
-        if (!ids) return null;
-        // a avenida do filtro e a que mais se parece com ele (pontos em comum sobre pontos somados)
-        const noFiltro = new Set(ids);
-        let melhor: string | null = null;
-        let nota = 0;
-        this.vias.forEach((daVia, k) => {
-            const comuns = daVia.filter(id => noFiltro.has(id)).length;
-            const n = comuns / (daVia.length + noFiltro.size - comuns);
-            if (n > nota) { nota = n; melhor = k; }
-        });
-        if (melhor === null) {
-            this.aplicarFiltro(null); // a avenida escolhida saiu do recorte: volta para a rede
-            return null;
-        }
-        const atuais = chave(this.vias.get(melhor));
-        if (atuais === this.filtroAtual) {
-            this.pedido = null;
-        } else if (atuais !== this.pedido) {
-            // reenvia uma vez por conjunto: se o host devolver outro, nao insiste
-            this.pedido = atuais;
-            this.aplicarFiltro(this.vias.get(melhor));
-        }
-        return melhor;
+        return [];
     }
 
-    // Clique numa avenida da cena (k nulo: limpar)
-    private escolheu(k: string | null, ids: string[]): void {
-        this.sel = k;
+    // ---------- clique ----------
+    private doClique(tipo: string | null, id: string | null): Escolha {
+        if (!tipo || id === null || id === undefined || !this.lido) return NADA;
+        const sid = String(id);
+        if (tipo === "linha") {
+            return { chaves: ["L|" + sid], foco: { tipo, id: sid, linhas: [sid], pontos: [] }, via: null };
+        }
+        if (tipo === "ponto") {
+            const p = this.lido.dados.pontos.find(x => x.id === sid);
+            const linhas = p ? Foco.linhasPerto(RADAR_GEO, p.lat, p.lon, p.linhas) : [];
+            return { chaves: ["P|" + sid, ...linhas.map(l => "L|" + l)], foco: { tipo, id: sid, linhas, pontos: [] }, via: null };
+        }
+        // rua: as linhas que andam nela (geo.js) e os pontos com o nome dela
+        const linhas = Foco.linhasRua(RADAR_GEO, sid);
+        const casa = Foco.casaRua(sid);
+        const pontos = this.lido.nomes.filter(n => casa(n.nome)).map(n => n.id);
+        return {
+            chaves: ["R|" + sid, ...linhas.map(l => "L|" + l), ...pontos.map(s => "S|" + s)],
+            foco: { tipo: "rua", id: sid, linhas, pontos }, via: null,
+        };
+    }
+
+    // Etiqueta de avenida: os pontos com a chave no nome e as linhas da rua dela no geo.js
+    private daVia(k: string | null): Escolha {
+        if (!k || !this.lido) return NADA;
+        const via = this.lido.dados.vias.find(v => v.k === k);
+        const rua = Foco.ruaDaVia(RADAR_GEO, k, via ? via.rot : k);
+        const linhas = rua ? Foco.linhasRua(RADAR_GEO, rua) : [];
+        const na = Foco.naVia(k);
+        const pontos = this.lido.nomes.filter(n => na(n.nome)).map(n => n.id);
+        return { chaves: ["V|" + k, ...linhas.map(l => "L|" + l), ...pontos.map(s => "S|" + s)], foco: null, via: k };
+    }
+
+    private escolher(e: Escolha): void {
+        this.escolha = e;
+        this.mostrar();
         if (this.timerFiltro !== undefined) window.clearTimeout(this.timerFiltro);
         this.timerFiltro = window.setTimeout(() => {
             this.timerFiltro = undefined;
-            this.aplicarFiltro(k && ids.length ? ids : null);
+            this.aplicarFiltro(this.escolha.chaves);
         }, ESPERA_FILTRO);
     }
 
-    private aplicarFiltro(ids: string[] | null): void {
-        const novo = ids ? chave(ids) : null;
-        if (novo === this.filtroAtual) return;
-        this.filtroAtual = novo;
-        if (!ids) {
+    private mostrar(): void {
+        if (!this.lido) return;
+        this.cena.dados({ ...this.lido.dados, sel: this.escolha.via, foco: this.escolha.foco });
+    }
+
+    private aplicarFiltro(chaves: string[]): void {
+        const novo = chave(chaves);
+        if (novo === this.aplicado) return;
+        this.aplicado = novo;
+        if (!chaves.length) {
             this.host.applyJsonFilter(null, "general", "filter", FilterAction.remove);
             return;
         }
         const filtro = {
             $schema: "http://powerbi.com/product/schema#basic",
-            target: { table: this.alvo.table, column: this.alvo.column },
+            target: ALVO,
             filterType: 1,
             operator: "In",
-            values: ids,
+            values: chaves,
         };
         this.host.applyJsonFilter(filtro as any, "general", "filter", FilterAction.merge);
     }

@@ -10,6 +10,7 @@ Nenhum numero do relatorio e digitado: tudo sai de medida.
 from __future__ import annotations
 
 import ast
+import json
 import uuid
 from pathlib import Path
 
@@ -244,7 +245,33 @@ def calc_eventos() -> str:
             + ",\n        ".join(linhas) + "\n    }\n)")
 
 
+def geo_cena() -> dict:
+    """O geo.js da cena (var RADAR_GEO = {...};), o mesmo que o visual da cidade leva no pacote."""
+    t = (RAIZ / "painel" / "cidade" / "geo.js").read_text(encoding="utf-8")
+    return json.loads(t[t.index("{"):t.rindex("};") + 1])
+
+
+def calc_foco() -> str:
+    """foco_cena: toda chave que o visual da cidade pode mandar no filtro (powerbi/cidade/src/visual.ts).
+
+    L| linha (dim_linha e as do tracado do geo.js), P| ponto clicado, S| ponto da rua ou da avenida,
+    R| rua (rotulo do geo.js), V| avenida (VIAS). Tabela solta, sem relacao: so o card da pagina le o filtro.
+    """
+    geo = geo_cena()
+    fixas = ([f"L|{l[0]}" for l in geo["linhas"]] + [f"R|{n[0]}" for n in geo["nomes"]]
+             + [f"V|{k}" for k, _ in VIAS])
+    linhas = ",\n        ".join(f"{{ {dax_texto(k)} }}" for k in dict.fromkeys(fixas))
+    return ('\nDISTINCT (\n    UNION (\n'
+            '        SELECTCOLUMNS ( VALUES ( dim_linha[route_id] ), "chave", "L|" & dim_linha[route_id] ),\n'
+            '        SELECTCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "chave", "P|" & fato_paradas[stop_id] ),\n'
+            '        SELECTCOLUMNS ( VALUES ( fato_paradas[stop_id] ), "chave", "S|" & fato_paradas[stop_id] ),\n'
+            f'        DATATABLE ( "chave", STRING, {{\n        {linhas} }} )\n    )\n)')
+
+
 CALCULADAS = {
+    "foco_cena": ("Chaves do que foi clicado na cena da pagina Cidade (L| linha, P| ponto, S| ponto da rua, R| rua, "
+                  "V| avenida). Sem relacao: o visual da cidade filtra, so o card le.",
+                  calc_foco, [("chave", "string", None)]),
     "dim_data": (
         "Calendario dos dias com dado, com dia da semana, semana e eventos do painel web.",
         """
@@ -324,6 +351,8 @@ def tmdl_calculada(tabela: str) -> str:
     doc, dax, colunas = CALCULADAS[tabela]
     if dax is None:
         dax = calc_eventos()
+    elif callable(dax):
+        dax = dax()
     corpo = "\n".join(tmdl_coluna(tabela, c, t, fonte=f"[{c}]", formato=f) for c, t, f in colunas)
     return (f"/// {doc}\ntable {tabela}\n\tlineageTag: {tag('tabela', tabela)}\n\n{corpo}\n"
             f"\tpartition {tabela} = calculated\n\t\tmode: import\n\t\tsource =\n{bloco(dax, 4)}\n")
@@ -692,6 +721,9 @@ def medidas() -> list[tuple]:
     cd = "Cidade"
     add("Ponto · nome", f"IF ( NOT ISBLANK ( [Ponto · mapa espera] ), MAX ( {P}[stop_name] ) )", None, cd,
         "Nome do ponto (so dos pontos do mapa, com 25 horas ou mais).")
+    add("Cidade · nome do ponto", f"IF ( [Ponto · horas] > 0, MAX ( {P}[stop_name] ) )", None, cd,
+        "Nome de todo ponto com servico no recorte: o visual acha por ele os pontos da rua ou da avenida clicada "
+        "(a rua conta tambem os pontos fora do mapa).", oculta=True)
     # O visual avalia esta medida em cada ponto (uns 9 mil). O corte de horas da avenida nao depende do
     # ponto, mas custa uma varredura de nomes: por isso so e conferido nas avenidas que o nome do ponto
     # ja cita (FILTER sobre minhas), o que deixa de fora a grande maioria dos pontos.
@@ -847,7 +879,7 @@ def tmdl_medidas() -> str:
 
 TABELAS = ["fato_linha", "fato_hist", "fato_paradas", "fato_qualidade", "fato_previsao", "dim_linha", "cargas",
            "eventos", "dim_data", "dim_faixa", "dim_tipo_dia", "dim_frequencia", "dim_classe", "sel_periodo",
-           "sel_espacamento", "_Medidas"]
+           "sel_espacamento", "foco_cena", "_Medidas"]
 
 
 def arquivos_modelo(servidor: str, banco: str) -> dict[str, str]:

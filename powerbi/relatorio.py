@@ -31,7 +31,7 @@ CIDADE = "radarCidade84AEB7DA33AF48D7B770BBC88D5F1254"  # visual proprio (powerb
 CIDADE_PAPEIS = [("nome", "Ponto · nome"), ("lat", "Ponto · latitude"), ("lon", "Ponto · longitude"),
                  ("extra", "Ponto · mapa espera"), ("colados", "Ponto · colados"), ("horas", "Ponto · horas"),
                  ("linhas", "Ponto · linhas"), ("volume", "Ponto · volume"), ("cor", "Cor do ponto"),
-                 ("vias", "Cidade · vias"), ("resumo", "Cidade · resumo")]
+                 ("vias", "Cidade · vias"), ("resumo", "Cidade · resumo"), ("rotulo", "Cidade · nome do ponto")]
 PROPRIOS = {CARROSSEL: "carrossel", CIDADE: "cidade"}  # guid -> pasta do visual em powerbi/
 
 # Filtros do cabecalho: (chave, tabela, coluna, rotulo, x, largura, padrao, unico, busca)
@@ -103,8 +103,8 @@ PAGINAS = [
         Painel("cena", 136, 314, 1180, 742, "01", "A CIDADE", "Onde BH espera mais pelo ônibus",
                "Cada luz no chão é um ponto: mais quente, mais espera extra · aproxime para ler as ruas · últimas 4 semanas nos pontos: "
                "não segue o período nem a linha", AMBAR),
-        Painel("c_vias", 1332, 314, 556, 330, "02", "AVENIDAS", "Onde a via pesa", cor=AZUL),
-        Painel("c_piores", 1332, 660, 556, 396, "03", "PIORES PONTOS", "Onde mais se espera a mais", cor=AMBAR),
+        # o card le o filtro que a cena poe em foco_cena: a rede, ou o ponto, o onibus ou a rua clicada
+        Painel("c_card", 1332, 314, 556, 742, "02", "DETALHES", "O que você clicou", cor=AMBAR),
     ]),
     Pag("visao", "Visão geral", "Visão", "geral", "A ESPERA NO PONTO", "visao", [
         Painel("hero", 136, 148, 1100, 400, cor=AMBAR),
@@ -335,7 +335,7 @@ class Pagina:
             estado[papel] = {"projections": [proj_medida(medida)]}
         return self.add(p.chave, p.x, p.y, p.w, p.h, {"visualType": CARROSSEL, "query": {"queryState": estado}})
 
-    # --- cidade em 3D (visual proprio): a avenida escolhida filtra a pagina por ponto ----------------
+    # --- cidade em 3D (visual proprio): o clique filtra foco_cena, que so o card le ---------------------
     def cidade(self, p: Painel) -> str:
         estado = {"ponto": {"projections": [proj_coluna("fato_paradas", "stop_id")]}}
         for papel, medida in CIDADE_PAPEIS:

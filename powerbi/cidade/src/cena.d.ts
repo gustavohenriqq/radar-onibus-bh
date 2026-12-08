@@ -21,18 +21,28 @@ export interface ViaCena {
     horas: number;
 }
 
+// O que foi clicado: a cena acende as linhas e os pontos dele
+export interface FocoCena {
+    tipo: string; // ponto, linha ou rua
+    id: string;
+    linhas: string[];
+    pontos: string[];
+}
+
 export interface DadosCena {
     pontos: PontoCena[];
     vias: ViaCena[];
     rede: { pontos: number; extra: number; janela: string } | null;
     escala: [string, string][];
     sel?: string | null;
+    foco?: FocoCena | null;
 }
 
 export interface OpcoesCena {
     geo: unknown;
     cores?: Record<string, string>;
     aoSelecionar?: (k: string | null, ids: string[]) => void;
+    aoClicar?: (tipo: string | null, id: string | null) => void;
     rodaLivre?: boolean;
     escala?: number;
     girar?: boolean;

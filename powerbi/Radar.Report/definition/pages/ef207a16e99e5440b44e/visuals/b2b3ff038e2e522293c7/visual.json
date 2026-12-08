@@ -228,6 +228,24 @@
               "nativeQueryRef": "Cidade · resumo"
             }
           ]
+        },
+        "rotulo": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Cidade · nome do ponto"
+                }
+              },
+              "queryRef": "_Medidas.Cidade · nome do ponto",
+              "nativeQueryRef": "Cidade · nome do ponto"
+            }
+          ]
         }
       }
     },

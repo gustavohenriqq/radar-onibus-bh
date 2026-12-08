@@ -603,12 +603,21 @@ docker compose exec airflow-scheduler airflow dags trigger radar_reprocessar   -
 ## Painel
 
 O painel lê um Postgres gratuito no [Neon](https://neon.tech) e roda no
-Streamlit Community Cloud, que publica a branch `painel`. São 11 páginas num
-menu lateral, as mesmas do relatório Power BI e na mesma ordem: Visão geral,
-Onde e quando, Linhas, Pontos, Colados, Previsão, Confiança, Simulador, Ficha
-da linha, O que pesa e Onde agir. Os filtros de período, tipo de dia e
+Streamlit Community Cloud, que publica a branch `painel`. São 12 páginas num
+menu lateral, as mesmas do relatório Power BI e na mesma ordem: Cidade, Visão
+geral, Onde e quando, Linhas, Pontos, Colados, Previsão, Confiança, Simulador,
+Ficha da linha, O que pesa e Onde agir. Os filtros de período, tipo de dia e
 frequência valem para todas e ficam na URL, então um recorte pode ser
 compartilhado por link.
+
+**Cidade.** A primeira página mostra BH em 3D
+([`painel/cidade/cena.js`](painel/cidade/cena.js)): a luz no chão é a espera
+extra de cada ponto e os ônibus percorrem o traçado das linhas. Os ônibus são
+ilustração do trajeto, não a posição real. Quando dois ficariam um sobre o
+outro, um deles some, e a vez gira entre os escondidos para nenhuma linha
+ficar sempre de fora. Um clique num ponto, num ônibus ou numa rua troca o card
+ao lado: a rede inteira sem clique, o ponto (linhas que passam nele, tipo de
+dia, horários), a linha ou a rua (linhas, piores pontos dela, horários).
 
 **Por que não ler a Gold direto.** As marts têm cerca de 2 GB, ficam em Delta
 na VM de processamento e o Neon grátis aceita 0,5 GB. A tarefa
@@ -663,7 +672,7 @@ partir de três arquivos.
   `radar` do Neon e as medidas em DAX. As medidas repetem as fórmulas de
   [`painel/consultas.py`](painel/consultas.py), então o relatório e o painel
   web mostram o mesmo número para o mesmo filtro. Nenhum número é digitado.
-- [`relatorio.py`](powerbi/relatorio.py): as 11 páginas e a posição de cada
+- [`relatorio.py`](powerbi/relatorio.py): as 12 páginas e a posição de cada
   quadro. Cada quadro é um SVG montado por uma medida DAX
   ([`paineis.py`](powerbi/paineis.py)) e exibido pelo visual HTML Content.
 - [`arte.py`](powerbi/arte.py): o fundo fixo de cada página (menu, letreiro,
@@ -672,6 +681,14 @@ partir de três arquivos.
 A Ficha da linha usa um visual próprio,
 [`powerbi/carrossel/`](powerbi/carrossel/): um carrossel de cartões, um por
 linha, que filtra a página pela linha do centro.
+
+A Cidade usa outro, [`powerbi/cidade/`](powerbi/cidade/), com o mesmo
+`cena.js` do painel web (um teste exige as duas cópias iguais). O clique na
+cena filtra a tabela solta `foco_cena`, uma chave por coisa clicável (linha,
+ponto, rua, avenida), e o card da direita é uma medida DAX que lê essas chaves
+com as mesmas regras do painel web. As regras que dizem quais linhas passam num
+ponto ou numa rua foram portadas para
+[`foco.js`](powerbi/cidade/src/foco.js) e conferidas contra o Python.
 
 **O endereço do banco não vai para o Git.** O gerador lê o `PAINEL_URL` do
 `.env` e põe o servidor num parâmetro do modelo. Um filtro do Git
@@ -1058,7 +1075,8 @@ servico/
   exportar.py        carga diária da Gold para o Neon, numa transação
 painel/
   app.py             painel Streamlit público: menu, filtros e a página escolhida
-  paginas.py         as 11 páginas, com os mesmos quadros do Power BI
+  paginas.py         as 12 páginas, com os mesmos quadros do Power BI
+  cidade/            a cena 3D de BH (cena.js) e o traçado das linhas (geo.js)
   visual.py          aparência: cores, letreiro, painéis numerados e gráficos
   banco.py           conexão só leitura e cache das consultas
   consultas.py       as métricas em SQL, com filtros por parâmetro
@@ -1072,6 +1090,7 @@ powerbi/
   paineis.py         quadros em SVG montados por medida DAX
   arte.py            fundo fixo de cada página
   carrossel/         visual próprio da Ficha da linha (TypeScript)
+  cidade/            visual próprio da Cidade: a mesma cena 3D, com clique que filtra o card
   conferencia/       segunda conta: medidas DAX no Desktop contra o SQL do painel
   tools/             filtro do Git que esconde o endereço do banco e utilitários do Desktop
 Dockerfile.spark     imagem do Spark com Delta

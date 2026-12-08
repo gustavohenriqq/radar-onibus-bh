@@ -534,8 +534,10 @@ var RadarCidade = (function () {
 
     // Os onibus: caixinhas com teto, lateral e sombra, viradas no sentido da rua, andando no tracado de cada
     // linha. Ilustracao do trajeto. Para um nao ficar em cima do outro, a tela e dividida em casas: o onibus
-    // que chegaria perto demais de outro (a linha de mais viagens tem a vez) encolhe ate sumir e volta depois.
-    var casas = new Int16Array(1), _b = [0, 0, 0, 0], _q = new Float32Array(16);
+    // que chegaria perto demais de outro encolhe ate sumir e volta quando abre espaco. A vez: a linha acesa
+    // sempre aparece; depois quem ja esta na tela (so some se outro visivel encostar); por ultimo os
+    // escondidos, numa ordem que gira a cada quadro, para nenhuma linha perder sempre nos corredores cheios.
+    var casas = new Int16Array(1), _b = [0, 0, 0, 0], _q = new Float32Array(16), giro = 0;
     function naLinha(l, s) {                 // posicao e sentido a s metros do comeco do tracado
       var ac = l.ac, lo = 0, hi = ac.length - 1, m, dx, dz, n, u;
       while (hi - lo > 1) { m = (lo + hi) >> 1; if (ac[m] <= s) { lo = m; } else { hi = m; } }
@@ -577,33 +579,47 @@ var RadarCidade = (function () {
       var anda = (calmo || sobreBus >= 0) ? 0 : dt * (90 + 210 * Math.min(1, cam.dist / dist0));
       var kk = calmo ? 1 : 1 - Math.exp(-dt * 7), kv = calmo ? 1 : 1 - Math.exp(-dt * 9);
       var comum = tintas_(), luz = tintas_(), numeros = [], t;
-      var i, b, l, o, ci, cj, k, v, livre, alvoE, m, a, w, h, x, z, ux, uz, n, q, d, S, Fr, px, acesa, o2;
+      var i, j, b, l, o, k, v, livre, alvoE, m, a, w, h, x, z, ux, uz, n, q, d, S, Fr, px, acesa, o2, N = frota.length;
       var linhaSobre = sobreBus >= 0 && frota[sobreBus] ? frota[sobreBus].l : -1;
-      for (i = 0; i < frota.length; i++) {
-        b = frota[i]; l = linhas[b.l];
-        b.s += anda; if (b.s >= l.total) { b.s -= l.total; }
-        naLinha(l, b.s); x = _b[0]; z = _b[1];
-        b.ux += (_b[2] - b.ux) * kv; b.uz += (_b[3] - b.uz) * kv; n = Math.hypot(b.ux, b.uz) || 1; ux = b.ux / n; uz = b.uz / n;
-        o = proj(x, 0, z); b.sx = o[0]; b.sy = o[1]; d = o[2];
-        acesa = (focoL && focoL[b.l]) || b.l === linhaSobre;
-        livre = b.sx > -40 && b.sx < W + 40 && b.sy > -40 && b.sy < H + 40;
-        if (livre && !acesa) {               // o da linha escolhida sempre aparece; os outros disputam a casa
-          ci = Math.floor(b.sx / lado) + 2; cj = Math.floor(b.sy / lado) + 2; m = perto * (b.ve ? 1 : 1.18);
-          for (k = -2; k <= 2 && livre; k++) {
+      function cabe(i, b, m) {               // a casa do onibus i esta livre num raio m? se sim, fica com ela
+        var ci = Math.floor(b.sx / lado) + 2, cj = Math.floor(b.sy / lado) + 2, k, v, q;
+        if (m) {
+          for (k = -2; k <= 2; k++) {
             for (v = -2; v <= 2; v++) {
               q = casas[(cj + k) * cols + ci + v];
-              if (q && Math.hypot(frota[q - 1].sx - b.sx, frota[q - 1].sy - b.sy) < m) { livre = false; break; }
+              if (q && Math.hypot(frota[q - 1].sx - b.sx, frota[q - 1].sy - b.sy) < m) { return false; }
             }
           }
-          if (livre) { casas[cj * cols + ci] = i + 1; }
-        } else if (livre) {
-          casas[(Math.floor(b.sy / lado) + 2) * cols + Math.floor(b.sx / lado) + 2] = i + 1;
         }
+        casas[cj * cols + ci] = i + 1;
+        return true;
+      }
+      for (i = 0; i < N; i++) {              // 1) todos andam e vao para a tela
+        b = frota[i]; l = linhas[b.l];
+        b.s += anda; if (b.s >= l.total) { b.s -= l.total; }
+        naLinha(l, b.s); b.x = _b[0]; b.z = _b[1];
+        b.ux += (_b[2] - b.ux) * kv; b.uz += (_b[3] - b.uz) * kv;
+        o = proj(b.x, 0, b.z); b.sx = o[0]; b.sy = o[1]; b.d = o[2];
+        b.ac = !!((focoL && focoL[b.l]) || b.l === linhaSobre);
+        b.fora = b.sx < -40 || b.sx > W + 40 || b.sy < -40 || b.sy > H + 40;
+        b.ok = false;
+      }
+      // 2) a vez: acesos, depois quem ja estava na tela, depois os escondidos a partir de um ponto que gira
+      for (i = 0; i < N; i++) { b = frota[i]; if (b.ac && !b.fora) { b.ok = cabe(i, b, 0); } }
+      for (i = 0; i < N; i++) { b = frota[i]; if (b.ve && !b.ac && !b.fora) { b.ok = cabe(i, b, perto); } }
+      giro = N ? (giro + 7919) % N : 0;
+      for (j = 0; j < N; j++) {
+        i = (giro + j) % N; b = frota[i];
+        if (!b.ve && !b.ac && !b.fora) { b.ok = cabe(i, b, perto * 1.18); }   // entrar pede um pouco mais de folga
+      }
+      for (i = 0; i < N; i++) {              // 3) desenha
+        b = frota[i]; l = linhas[b.l]; livre = b.ok; acesa = b.ac;
         b.ve = livre;
         alvoE = livre ? Math.min(1, b.s / 500, (l.total - b.s) / 500) : 0;     // nasce e some nas pontas da linha
         b.e += (alvoE - b.e) * kk;
         b.r = lpx * b.e * 0.55;
-        if (b.e < 0.08 || b.sx < -40 || b.sx > W + 40 || b.sy < -40 || b.sy > H + 40) { continue; }
+        if (b.e < 0.08 || b.fora) { continue; }
+        x = b.x; z = b.z; d = b.d; n = Math.hypot(b.ux, b.uz) || 1; ux = b.ux / n; uz = b.uz / n;
         px = lpx * b.e;                      // comprimento na tela (px)
         m = px * d / F; a = m / 2; w = m * 0.14; h = m * 0.28;
         bx = x; bz = z; bux = ux; buz = uz; bvx = -uz; bvz = ux;

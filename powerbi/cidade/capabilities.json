@@ -11,7 +11,8 @@
         { "displayName": "Volume (ordem)", "name": "volume", "kind": "Measure" },
         { "displayName": "Cor", "name": "cor", "kind": "Measure" },
         { "displayName": "Avenidas do ponto (texto)", "name": "vias", "kind": "Measure" },
-        { "displayName": "Resumo (texto)", "name": "resumo", "kind": "Measure" }
+        { "displayName": "Resumo (texto)", "name": "resumo", "kind": "Measure" },
+        { "displayName": "Nome de todo ponto com serviço", "name": "rotulo", "kind": "Measure" }
     ],
     "dataViewMappings": [
         {
@@ -19,7 +20,8 @@
                 {
                     "ponto": { "max": 1 }, "nome": { "max": 1 }, "lat": { "max": 1 }, "lon": { "max": 1 },
                     "extra": { "max": 1 }, "colados": { "max": 1 }, "horas": { "max": 1 }, "linhas": { "max": 1 },
-                    "volume": { "max": 1 }, "cor": { "max": 1 }, "vias": { "max": 1 }, "resumo": { "max": 1 }
+                    "volume": { "max": 1 }, "cor": { "max": 1 }, "vias": { "max": 1 }, "resumo": { "max": 1 },
+                    "rotulo": { "max": 1 }
                 }
             ],
             "categorical": {
@@ -39,7 +41,8 @@
                         { "bind": { "to": "volume" } },
                         { "bind": { "to": "cor" } },
                         { "bind": { "to": "vias" } },
-                        { "bind": { "to": "resumo" } }
+                        { "bind": { "to": "resumo" } },
+                        { "bind": { "to": "rotulo" } }
                     ]
                 }
             }

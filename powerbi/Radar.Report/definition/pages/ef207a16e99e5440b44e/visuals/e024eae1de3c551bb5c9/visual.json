@@ -1,11 +1,11 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
-  "name": "853e9d6bea7952b6984c",
+  "name": "e024eae1de3c551bb5c9",
   "position": {
     "x": 1358,
     "y": 406,
     "z": 1900,
-    "height": 218,
+    "height": 630,
     "width": 504,
     "tabOrder": 1900
   },
@@ -23,11 +23,11 @@
                       "Entity": "_Medidas"
                     }
                   },
-                  "Property": "HTML cidade avenidas"
+                  "Property": "HTML cidade card"
                 }
               },
-              "queryRef": "_Medidas.HTML cidade avenidas",
-              "nativeQueryRef": "HTML cidade avenidas"
+              "queryRef": "_Medidas.HTML cidade card",
+              "nativeQueryRef": "HTML cidade card"
             }
           ]
         }

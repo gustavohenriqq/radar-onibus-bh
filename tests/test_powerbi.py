@@ -72,6 +72,60 @@ def test_cena_do_visual_e_a_do_painel_web():
             f"{arq} diferente de painel/cidade: rode powershell -File powerbi/cidade/empacotar.ps1 e o gerar_pbip.py"
 
 
+FOCO_JS = r"""
+const g = require(process.argv[1]); const F = require(process.argv[2]);
+const d = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+process.stdout.write(JSON.stringify({
+  perto: d.casos.map(c => F.linhasPerto(g, c[0], c[1], c[2])),
+  casa: d.ruas.map(r => { const f = F.casaRua(r); return d.nomes.map(n => f(n)); }),
+  via: d.vias.map(v => F.ruaDaVia(g, v[0], v[1])),
+  norm: d.nomes.map(n => F.normRua(n)) }));
+"""
+
+
+def test_foco_do_visual_segue_as_regras_do_painel_web():
+    """foco.js (o que o clique na cena manda para o card) da as mesmas linhas do ponto, pontos da rua e rua da
+    avenida que painel/paginas.py. Roda o foco.js no node: sem node, o teste e pulado."""
+    import random
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("sem node")
+    pd = pytest.importorskip("pandas")
+    sys.path.insert(0, str(PASTA.parent))
+    pg = pytest.importorskip("painel.paginas")
+    g = pg.geo_cena()
+    rnd = random.Random(7)
+    casos = [[rnd.uniform(-20.03, -19.78), rnd.uniform(-44.05, -43.87), rnd.choice([0, 0, 3, 8, 15])]
+             for _ in range(200)]
+    ruas = [n[0] for n in g["nomes"]][:40]
+    nomes = []
+    for r in ruas:  # o nome do ponto: igual, com numero, por extenso com virgula, colado, em maiusculas
+        nomes += [r, r + " 120", r.replace("Av. ", "Avenida ").replace("R. ", "Rua ") + ", 45", r + "x", r.upper() + " 7"]
+    entrada = json.dumps({"casos": casos, "ruas": ruas, "nomes": nomes, "vias": pg.VIAS})
+    saida = subprocess.run(["node", "-e", FOCO_JS, str(pg.GEO_JS), str(PASTA / "cidade" / "src" / "foco.js")],
+                           input=entrada, capture_output=True, text=True, encoding="utf-8", check=True)
+    js = json.loads(saida.stdout)
+    assert js["perto"] == [pg.linhas_perto(a, b, m) for a, b, m in casos]
+    assert sum(bool(x) for x in js["perto"]) > 50  # o sorteio cai em ruas com onibus, nao so no vazio
+    assert js["casa"] == [[bool(v) for v in pg.casa_rua(pd.Series(nomes), r)] for r in ruas]
+    assert js["via"] == [pg.rua_da_via(k) for k, _ in pg.VIAS]
+    assert js["norm"] == [pg.norm_rua(n) for n in nomes]
+
+
+def test_foco_cena_tem_toda_chave_que_o_visual_manda():
+    """A tabela solta foco_cena traz as chaves fixas: linhas e ruas do geo.js e as avenidas."""
+    dax = modelo.calc_foco()
+    g = modelo.geo_cena()
+    for chave in (f"L|{g['linhas'][0][0]}", f"R|{g['nomes'][-1][0]}", f"V|{modelo.VIAS[0][0]}"):
+        assert modelo.dax_texto(chave) in dax
+    for prefixo in ('"L|" & dim_linha[route_id]', '"P|" & fato_paradas[stop_id]', '"S|" & fato_paradas[stop_id]'):
+        assert prefixo in dax
+    assert "foco_cena" in modelo.TABELAS and not any("foco_cena" in de or "foco_cena" in para
+                                                     for de, para, _ in modelo.RELACOES)
+
+
 def test_cidade_e_a_primeira_pagina(paginas):
     assert relatorio.PAGINAS[0].chave == "cidade"
     ordem = json.loads((PAGINAS / "pages.json").read_text(encoding="utf-8"))
